@@ -1,0 +1,26 @@
+# Runtime binaries & downloaded portable packages (fetched at install time)
+apps/
+downloads/
+*.zip
+*.7z
+*.exe
+*.msi
+
+# Local user configs, databases, API keys, tokens & logs (NEVER commit!)
+config/
+mediastack.json
+*.local.*
+*.db
+*.db-wal
+*.db-shm
+*.log
+*.ini
+!templates/*.template
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.tmp

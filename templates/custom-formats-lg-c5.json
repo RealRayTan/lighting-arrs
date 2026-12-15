@@ -1,0 +1,96 @@
+{
+  "profileName": "LG C5 - 4K Remux DV+TrueHD",
+  "notes": "Optimized for LG OLED C5 (2025 webOS, which dropped DTS hardware passthrough) + Kodi PM4K. Boosts Dolby Vision and lossless Dolby TrueHD 7.1/Atmos while penalizing pure DTS-only releases without a Dolby fallback track.",
+  "recommendedScores": {
+    "Dolby Vision": 1500,
+    "TrueHD Atmos / 7.1": 1500,
+    "DD+ Atmos / EAC3": 500,
+    "Pure DTS Penalty (LG C5)": -1000
+  },
+  "customFormats": [
+    {
+      "name": "Dolby Vision",
+      "includeCustomFormatWhenRenaming": false,
+      "specifications": [
+        {
+          "name": "DV Title Match",
+          "implementation": "ReleaseTitleSpecification",
+          "negate": false,
+          "required": true,
+          "fields": [
+            {
+              "name": "value",
+              "value": "\\b(DV|DoVi|Dolby[.\\s_-]?Vision)\\b"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "TrueHD Atmos / 7.1",
+      "includeCustomFormatWhenRenaming": false,
+      "specifications": [
+        {
+          "name": "TrueHD Match",
+          "implementation": "ReleaseTitleSpecification",
+          "negate": false,
+          "required": true,
+          "fields": [
+            {
+              "name": "value",
+              "value": "\\bTrueHD\\b"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "DD+ Atmos / EAC3",
+      "includeCustomFormatWhenRenaming": false,
+      "specifications": [
+        {
+          "name": "DDP/EAC3 Match",
+          "implementation": "ReleaseTitleSpecification",
+          "negate": false,
+          "required": true,
+          "fields": [
+            {
+              "name": "value",
+              "value": "\\b(DDP|DD\\+|EAC3|E-AC-3)\\b"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Pure DTS Penalty (LG C5)",
+      "includeCustomFormatWhenRenaming": false,
+      "specifications": [
+        {
+          "name": "Has DTS",
+          "implementation": "ReleaseTitleSpecification",
+          "negate": false,
+          "required": true,
+          "fields": [
+            {
+              "name": "value",
+              "value": "\\bDTS([.\\s_-]?HD([.\\s_-]?MA)?|[.\\s_-]?X)?\\b"
+            }
+          ]
+        },
+        {
+          "name": "Not Hybrid Dolby",
+          "implementation": "ReleaseTitleSpecification",
+          "negate": true,
+          "required": true,
+          "fields": [
+            {
+              "name": "value",
+              "value": "\\b(TrueHD|DDP|DD\\+|EAC3|E-AC-3|Atmos)\\b"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

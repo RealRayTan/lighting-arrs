@@ -1,0 +1,34 @@
+# Example Mihomo / Clash Meta Routing Rules for mediastack-win
+#
+# Purpose:
+#   1. Keep qBittorrent bulk P2P traffic strictly DIRECT (physical broadband speed, zero proxy quota usage).
+#   2. Route lightweight KB-level metadata/indexer API traffic (*Arr apps) through a clean PROXY group.
+#      Tip: Avoid routing *Arr TLS traffic through shared/fallback CDN proxy IPs that can trigger
+#      .NET SSL "RemoteCertificateNameMismatch" errors.
+#
+# Usage:
+#   Merge the rules below into the top of your `rules:` section (before final MATCH),
+#   and replace `YOUR_PROXY_GROUP` with your actual proxy group name.
+
+rules:
+  # --- 1. Bulk downloader ALWAYS direct (never consume proxy bandwidth) ---
+  - PROCESS-NAME,qbittorrent.exe,DIRECT
+
+  # --- 2. *Arr desktop processes (KB-level metadata & API calls only) ---
+  - PROCESS-NAME,Prowlarr.Console.exe,YOUR_PROXY_GROUP
+  - PROCESS-NAME,Prowlarr.exe,YOUR_PROXY_GROUP
+  - PROCESS-NAME,Radarr.Console.exe,YOUR_PROXY_GROUP
+  - PROCESS-NAME,Radarr.exe,YOUR_PROXY_GROUP
+  - PROCESS-NAME,Sonarr.Console.exe,YOUR_PROXY_GROUP
+  - PROCESS-NAME,Sonarr.exe,YOUR_PROXY_GROUP
+
+  # --- 3. Metadata & official update endpoints ---
+  - DOMAIN-SUFFIX,themoviedb.org,YOUR_PROXY_GROUP
+  - DOMAIN-SUFFIX,tmdb.org,YOUR_PROXY_GROUP
+  - DOMAIN-SUFFIX,thetvdb.com,YOUR_PROXY_GROUP
+  - DOMAIN-SUFFIX,servarr.com,YOUR_PROXY_GROUP
+  - DOMAIN-SUFFIX,radarr.video,YOUR_PROXY_GROUP
+  - DOMAIN-SUFFIX,sonarr.tv,YOUR_PROXY_GROUP
+  - DOMAIN-SUFFIX,prowlarr.com,YOUR_PROXY_GROUP
+  - DOMAIN-SUFFIX,github.com,YOUR_PROXY_GROUP
+  - DOMAIN-SUFFIX,githubusercontent.com,YOUR_PROXY_GROUP
