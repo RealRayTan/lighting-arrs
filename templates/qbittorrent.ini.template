@@ -3,6 +3,7 @@ Accepted=true
 
 [BitTorrent]
 Session\BTProtocol=TCP
+Session\DiskIOType=Posix
 Session\DefaultSavePath={{SAVE_PATH}}
 Session\TempPathEnabled=true
 Session\TempPath={{TEMP_PATH}}

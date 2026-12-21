@@ -1,0 +1,1263 @@
+/* LightingArrs — Apple TV Liquid Glass Cinema Controller */
+(() => {
+  'use strict';
+
+  const TMDB_IMG = 'https://image.tmdb.org/t/p';
+  const VIEW_META = {
+    discover: {
+      label: '影院',
+      icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1v-9.5Z"/></svg>',
+    },
+    search: {
+      label: '蓝光直搜',
+      icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>',
+    },
+    downloads: {
+      label: '下载队列',
+      icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></svg>',
+    },
+    engines: {
+      label: '引擎休眠',
+      icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></svg>',
+    },
+  };
+
+  const BRAND_LABELS = {
+    apple: 'Apple TV+ 精选',
+    hbo: 'HBO 殿堂剧集',
+    a24: 'A24 独立影业',
+    disney: 'Disney & Pixar 精选',
+    netflix: 'Netflix 原创高分',
+    scifi: '高分科幻 4K 原盘',
+  };
+
+  const state = {
+    view: 'discover',
+    status: null,
+    home: null,
+    heroIdx: 0,
+    heroTimer: null,
+    artSeed: Math.floor(Math.random() * 100),
+    directCat: 'all',
+    directResults: [],
+    grabbedGuids: new Set(),
+    activeLogService: 'prowlarr',
+    dlTimer: null,
+    sidebarCloseTimer: null,
+    sidebarPinned: false,
+    spotlightTimer: null,
+    lastSearchQuery: '',
+  };
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+  function esc(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function fmtBytes(n) {
+    if (!n || n <= 0) return '0 B';
+    const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let v = n, i = 0;
+    while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+    return `${v.toFixed(i >= 3 ? 2 : i >= 2 ? 1 : 0)} ${u[i]}`;
+  }
+  function fmtSpeed(bps) { return bps > 0 ? `${fmtBytes(bps)}/s` : '0 B/s'; }
+  function fmtEta(sec) {
+    if (!sec || sec <= 0 || sec >= 8640000) return '—';
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    return h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : m > 0 ? `${m}m ${String(s).padStart(2, '0')}s` : `${s}s`;
+  }
+
+  function toast(msg, kind = 'ok') {
+    const rack = $('#toast-rack');
+    const el = document.createElement('div');
+    el.className = `toast ${kind}`;
+    el.textContent = msg;
+    rack.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transform = 'translateY(8px)';
+      el.style.transition = 'opacity 180ms ease, transform 180ms ease';
+      setTimeout(() => el.remove(), 200);
+    }, 3200);
+  }
+
+  async function api(url, opts = {}) {
+    const res = await fetch(url, {
+      headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+      ...opts,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+
+  // ---------- Collapsible Floating Liquid Glass Sidebar ----------
+  function openSidebar(pinned = false) {
+    clearTimeout(state.sidebarCloseTimer);
+    state.sidebarPinned = pinned || state.sidebarPinned;
+    document.body.classList.add('sidebar-open');
+    $('#nav-trigger').setAttribute('aria-expanded', 'true');
+    if (state.sidebarPinned) $('#sidebar-scrim').hidden = false;
+  }
+
+  function closeSidebar(immediate = false) {
+    clearTimeout(state.sidebarCloseTimer);
+    const run = () => {
+      state.sidebarPinned = false;
+      document.body.classList.remove('sidebar-open');
+      $('#nav-trigger').setAttribute('aria-expanded', 'false');
+      $('#sidebar-scrim').hidden = true;
+    };
+    if (immediate) run();
+    else state.sidebarCloseTimer = setTimeout(run, 260);
+  }
+
+  function syncNavTrigger(view) {
+    const m = VIEW_META[view] || VIEW_META.discover;
+    $('#nav-trigger-icon').innerHTML = m.icon;
+    $('#nav-trigger-label').textContent = m.label;
+  }
+
+  // ---------- Native Top-Layer Dialog Helpers ----------
+  let supportsDisplayTransition;
+  function canTransitionDisplay() {
+    if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
+    if (!window.CSS?.supports?.('transition-behavior', 'allow-discrete') || !document.body) return false;
+    const probe = document.createElement('div');
+    probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;';
+    document.body.appendChild(probe);
+    getComputedStyle(probe).display;
+    probe.style.display = 'none';
+    supportsDisplayTransition = getComputedStyle(probe).display === 'block';
+    probe.remove();
+    return supportsDisplayTransition;
+  }
+  function supportsTopLayerExit() {
+    return window.CSS?.supports?.('overlay', 'auto') && canTransitionDisplay();
+  }
+
+  async function closeDialog(dialog) {
+    if (!dialog.open) return;
+    if (!supportsTopLayerExit()) {
+      dialog.setAttribute('data-closing', '');
+      const anims = dialog.getAnimations({ subtree: true });
+      if (anims.length > 0) {
+        await Promise.race([
+          Promise.allSettled(anims.map((a) => a.finished)),
+          new Promise((r) => setTimeout(r, 400)),
+        ]);
+      }
+      if (!dialog.hasAttribute('data-closing')) return;
+      dialog.removeAttribute('data-closing');
+    }
+    dialog.close();
+    $$('.tv-card.vt-active').forEach((el) => el.classList.remove('vt-active'));
+  }
+
+  function wireDialog(dialog) {
+    dialog.addEventListener('cancel', (ev) => {
+      ev.preventDefault();
+      closeDialog(dialog);
+    });
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      dialog.addEventListener('click', (ev) => {
+        if (ev.target !== dialog) return;
+        const r = dialog.getBoundingClientRect();
+        const inside = r.top <= ev.clientY && ev.clientY <= r.top + r.height
+          && r.left <= ev.clientX && ev.clientX <= r.left + r.width;
+        if (!inside) closeDialog(dialog);
+      });
+    }
+  }
+
+  // ---------- View Navigation ----------
+  function switchView(nextView) {
+    closeSidebar(true);
+    syncNavTrigger(nextView);
+    if (state.view === nextView) return;
+
+    const updateDom = () => {
+      state.view = nextView;
+      $$('.side-item[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === nextView));
+      $$('.side-brand').forEach((b) => b.classList.remove('active'));
+      $$('.view').forEach((sec) => {
+        const match = sec.id === `view-${nextView}`;
+        sec.hidden = !match;
+        sec.classList.toggle('active', match);
+      });
+    };
+
+    const focusHeading = () => {
+      $(`#${nextView}-heading`)?.focus({ preventScroll: true });
+    };
+
+    if (document.startViewTransition) {
+      document.startViewTransition(updateDom).finished.finally(focusHeading);
+    } else {
+      updateDom();
+      focusHeading();
+    }
+
+    if (nextView === 'downloads') {
+      loadDownloads();
+      startDownloadPoll();
+    } else {
+      stopDownloadPoll();
+    }
+    if (nextView === 'engines') {
+      refreshStatus();
+      loadLogs(state.activeLogService);
+    }
+  }
+
+  // ---------- Status & Engines ----------
+  async function refreshStatus() {
+    try {
+      const snap = await api('/api/status');
+      state.status = snap;
+      updateTopbarChip(snap);
+      renderEngines(snap);
+      $('#stat-up-cap').textContent = snap.uploadLimitKB ?? snap.uploadLimitKb ?? 500;
+      $('#tmdb-setup-banner').hidden = !!snap.hasTmdbKey;
+    } catch (e) {
+      console.warn('status failed:', e);
+    }
+  }
+
+  function updateTopbarChip(snap) {
+    const running = snap.services.filter((s) => s.state?.kind === 'running').length;
+    const crashed = snap.services.filter((s) => s.state?.kind === 'crashed').length;
+    const dot = $('#chip-dot');
+    const txt = $('#chip-text');
+    dot.className = 'dot';
+    if (crashed > 0) {
+      dot.classList.add('danger');
+      txt.textContent = `异常 ${running}/2`;
+    } else if (running === snap.services.length && running > 0) {
+      dot.classList.add('ok');
+      txt.textContent = `运行 ${running}/2`;
+    } else if (running > 0) {
+      dot.classList.add('warn');
+      txt.textContent = `按需 ${running}/2`;
+    } else {
+      txt.textContent = '休眠 0/2';
+    }
+  }
+
+  function renderEngines(snap) {
+    const warnBox = $('#warnings-box');
+    if (snap.warnings && snap.warnings.length > 0) {
+      warnBox.hidden = false;
+      warnBox.innerHTML = snap.warnings.map((w) => {
+        const isPosix = w.includes('DiskIOType');
+        return `
+          <div class="warning-row">
+            <span>⚠ ${esc(w)}</span>
+            ${isPosix ? `<button type="button" class="btn btn-sm btn-primary" data-fix-posix>一键修复 Posix IO</button>` : ''}
+          </div>
+        `;
+      }).join('');
+      $('[data-fix-posix]', warnBox)?.addEventListener('click', async () => {
+        try {
+          const res = await api('/api/fix-posix', { method: 'POST' });
+          toast(res.message || '已修复 Posix IO');
+          refreshStatus();
+        } catch (e) {
+          toast(e.message, 'err');
+        }
+      });
+    } else {
+      warnBox.hidden = true;
+    }
+
+    const cards = $('#engine-cards');
+    const descMap = {
+      prowlarr: '蓝光与整季剧集聚合索引器 · 搜索时按需冷启 · 闲置自动休眠',
+      qbittorrent: '隐藏便携 BT 下载内核 · 物理网卡直连 · 防 PCDN 自动停种',
+    };
+
+    cards.innerHTML = snap.services.map((s) => {
+      const kind = s.state?.kind || 'stopped';
+      const isUp = kind === 'running' || kind === 'starting';
+      const dotCls = kind === 'running' ? 'ok' : kind === 'starting' ? 'warn' : kind === 'crashed' ? 'danger' : '';
+      const stateLabel = kind === 'running' ? '运行中' : kind === 'starting' ? '唤醒中...' : kind === 'stopping' ? '休眠中...' : kind === 'crashed' ? '异常退出' : '深度休眠 (0 MB)';
+      return `
+        <article class="engine-card glass-plate">
+          <div class="engine-top">
+            <div class="engine-name"><span class="dot ${dotCls}"></span><span>${esc(s.name)}</span></div>
+            <span class="spec-badge ${kind === 'running' ? 'truehd' : ''}">${stateLabel}</span>
+          </div>
+          <div style="font-size:13px;color:var(--text-muted)">${descMap[s.id] || ''}</div>
+          <div class="engine-meta">
+            <span>端口 <strong>:${s.port}</strong></span>
+            <span>PID <strong>${s.pid ?? '—'}</strong></span>
+            <span>自动休眠 <strong>${snap.idleSleepMins > 0 ? snap.idleSleepMins + ' 分钟' : '已关闭'}</strong></span>
+          </div>
+          <div class="engine-btns">
+            ${isUp
+              ? `<button type="button" class="btn btn-sm btn-glass" data-svc="${s.id}" data-act="stop">立即休眠</button>
+                 <button type="button" class="btn btn-sm btn-ghost" data-svc="${s.id}" data-act="restart">重启</button>`
+              : `<button type="button" class="btn btn-sm btn-primary" data-svc="${s.id}" data-act="start">唤醒引擎</button>`}
+            <button type="button" class="btn btn-sm btn-ghost" data-open-webui="${s.id}" data-webui-url="${esc(s.webuiUrl)}" data-running="${kind === 'running' ? '1' : '0'}">
+              ${kind === 'running' ? '打开原版 WebUI ↗' : '唤醒并打开 WebUI ↗'}
+            </button>
+          </div>
+        </article>
+      `;
+    }).join('');
+
+    cards.innerHTML += `
+      <article class="engine-card glass-plate">
+        <div class="engine-top">
+          <div class="engine-name"><span class="dot ${snap.plexOnline ? 'ok' : ''}"></span><span>本地影院与直落目录</span></div>
+          <span class="spec-badge ${snap.plexOnline ? 'truehd' : ''}">${snap.plexOnline ? 'Plex 在线' : 'Plex 未检测'}</span>
+        </div>
+        <div class="engine-meta">
+          <span>电影 <strong>${esc(snap.moviesDir || '未设置')}</strong></span>
+          <span>剧集 <strong>${esc(snap.tvDir || '未设置')}</strong></span>
+        </div>
+        <div class="engine-btns">
+          <a class="btn btn-sm btn-glass" href="http://127.0.0.1:${snap.plexPort}/web" target="_blank" rel="noreferrer">打开 Plex ↗</a>
+          <button type="button" class="btn btn-sm btn-ghost" id="eng-open-settings">修改目录与休眠</button>
+        </div>
+      </article>
+    `;
+
+    $$('[data-svc]', cards).forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          await api(`/api/services/${btn.dataset.svc}/${btn.dataset.act}`, { method: 'POST' });
+          toast(`${btn.dataset.svc} 操作已下发`);
+          setTimeout(refreshStatus, 650);
+        } catch (e) {
+          toast(e.message, 'err');
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+
+    $$('[data-open-webui]', cards).forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const svc = btn.dataset.openWebui;
+        const url = btn.dataset.webuiUrl;
+        if (btn.dataset.running === '1') {
+          window.open(url, '_blank', 'noopener,noreferrer');
+          return;
+        }
+        const popup = window.open('about:blank', '_blank');
+        if (popup) {
+          popup.document.title = `正在唤醒 ${svc}...`;
+          popup.document.body.style.cssText = 'margin:0;background:#000;color:#f5f5f7;font:15px/1.6 system-ui,sans-serif;display:grid;place-items:center;height:100vh;';
+          popup.document.body.textContent = `⚡ 正在按需唤醒 ${svc}，就绪后自动跳转至 ${url} ...`;
+        }
+        btn.disabled = true;
+        toast(`正在唤醒 ${svc}（约 1–3 秒）...`);
+        try {
+          await api(`/api/services/${svc}/wake`, { method: 'POST' });
+          await refreshStatus();
+          if (popup && !popup.closed) popup.location.href = url;
+          else window.open(url, '_blank', 'noopener,noreferrer');
+        } catch (e) {
+          if (popup && !popup.closed) popup.close();
+          toast(`唤醒失败: ${e.message}`, 'err');
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+
+    $('#eng-open-settings', cards)?.addEventListener('click', openSettingsDialog);
+  }
+
+  async function loadLogs(serviceId) {
+    state.activeLogService = serviceId;
+    $$('[data-log]').forEach((b) => b.classList.toggle('active', b.dataset.log === serviceId));
+    try {
+      const lines = await api(`/api/logs/${serviceId}`);
+      const box = $('#log-viewer');
+      box.textContent = (!lines || !lines.length)
+        ? '当前引擎无近期日志（或处于深度休眠状态）。'
+        : lines.map((l) => `[${l.stream}] ${l.line}`).join('\n');
+      box.scrollTop = box.scrollHeight;
+    } catch (e) {
+      $('#log-viewer').textContent = `日志加载失败: ${e.message}`;
+    }
+  }
+
+  // ---------- Artwork Picker (Multi-Backdrop Rotation) ----------
+  function pickBackdrop(card, size = 'w780') {
+    const pool = [];
+    if (card.backdropPath) pool.push(card.backdropPath);
+    if (Array.isArray(card.extraBackdrops)) {
+      card.extraBackdrops.forEach((p) => { if (!pool.includes(p)) pool.push(p); });
+    }
+    if (!pool.length) return '';
+    const idx = (state.artSeed + (card.id % 7)) % pool.length;
+    return `${TMDB_IMG}/${size}${pool[idx]}`;
+  }
+
+  // ---------- Cinema Discover Home ----------
+  async function loadHome() {
+    const shelvesEl = $('#discover-shelves');
+    shelvesEl.classList.remove('over-hero');
+    shelvesEl.innerHTML = `<div class="page-shell"><div class="empty-box"><span class="spinner"></span>正在载入 4K 影院海报墙与官方片名 Logo...</div></div>`;
+    try {
+      const data = await api('/api/tmdb/home');
+      state.home = data;
+      if (!data.configured) {
+        $('#tmdb-setup-banner').hidden = false;
+        $('#hero-billboard').hidden = true;
+        shelvesEl.innerHTML = '';
+        return;
+      }
+      $('#tmdb-setup-banner').hidden = true;
+      renderHero(data.hero || []);
+      renderDiscoverShelves(data);
+    } catch (e) {
+      shelvesEl.innerHTML = `<div class="page-shell"><div class="empty-box">TMDB 加载失败：${esc(e.message)}</div></div>`;
+    }
+  }
+
+  function renderHero(items) {
+    const billboard = $('#hero-billboard');
+    if (!items.length) { billboard.hidden = true; return; }
+    billboard.hidden = false;
+    state.heroIdx = 0;
+
+    const dots = $('#hero-dots');
+    dots.innerHTML = items.map((_, i) =>
+      `<button type="button" class="hero-dot ${i === 0 ? 'active' : ''}" data-hero-idx="${i}" aria-label="推荐 ${i + 1}"></button>`
+    ).join('');
+
+    $$('.hero-dot', dots).forEach((d) => {
+      d.addEventListener('click', () => {
+        state.heroIdx = Number(d.dataset.heroIdx);
+        paintHero(items[state.heroIdx]);
+        resetHeroTimer(items);
+      });
+    });
+
+    paintHero(items[0]);
+    resetHeroTimer(items);
+  }
+
+  function paintHero(item) {
+    if (!item) return;
+    const bgUrl = pickBackdrop(item, 'w1280');
+    const bg = $('#hero-bg');
+    if (bgUrl) bg.style.backgroundImage = `url(${bgUrl})`;
+
+    $('#hero-eyebrow').textContent = item.kind === 'tv' ? 'FEATURED SERIES · 4K' : 'FEATURED IN 4K BLU-RAY';
+
+    const logoSlot = $('#hero-logo-slot');
+    if (item.logoPath) {
+      logoSlot.innerHTML = `<img class="hero-logo-img" src="${TMDB_IMG}/w500${item.logoPath}" alt="${esc(item.title)}" />`;
+    } else {
+      logoSlot.innerHTML = `<h2 class="hero-title-fallback">${esc(item.title)}</h2>`;
+    }
+
+    const kindText = item.kind === 'tv' ? '整季剧集' : '院线电影';
+    $('#hero-meta').innerHTML = `
+      <span class="meta-micro">4K UHD</span>
+      ${item.year ? `<span>${esc(item.year)}</span><span>·</span>` : ''}
+      <span>${kindText}</span>
+      ${item.rating > 0 ? `<span>·</span><span class="meta-star">★ ${item.rating.toFixed(1)}</span>` : ''}
+      ${item.originalTitle && item.originalTitle !== item.title ? `<span>·</span><span>${esc(item.originalTitle)}</span>` : ''}
+    `;
+
+    $('#hero-overview').textContent = item.overview || '探索该片 4K 蓝光原盘、杜比视界与全景声片源。';
+    $$('.hero-dot').forEach((d, idx) => d.classList.toggle('active', idx === state.heroIdx));
+
+    $('#hero-find-btn').onclick = () => openTitleDetail(item.kind, item.id, true);
+    $('#hero-detail-btn').onclick = () => openTitleDetail(item.kind, item.id, false);
+  }
+
+  function resetHeroTimer(items) {
+    clearInterval(state.heroTimer);
+    if (items.length <= 1) return;
+    state.heroTimer = setInterval(() => {
+      if (state.view !== 'discover' || document.hidden || $('#detail-dialog').open) return;
+      state.heroIdx = (state.heroIdx + 1) % items.length;
+      paintHero(items[state.heroIdx]);
+    }, 9000);
+  }
+
+  // ---------- Cards (16:9 Landscape + 2:3 Portrait, Zero Cluttered Badges) ----------
+  function cardHtml(card, mode = 'landscape') {
+    const isPortrait = mode === 'portrait' || card.kind === 'person';
+    const artUrl = isPortrait
+      ? (card.posterPath ? `${TMDB_IMG}/w342${card.posterPath}` : '')
+      : (pickBackdrop(card, 'w780') || (card.posterPath ? `${TMDB_IMG}/w500${card.posterPath}` : ''));
+
+    const subParts = [];
+    if (card.year) subParts.push(card.year);
+    if (card.rating > 0) subParts.push(`★ ${card.rating.toFixed(1)}`);
+    if (!subParts.length) subParts.push(card.kind === 'tv' ? '剧集' : card.kind === 'person' ? '影人' : '电影');
+
+    return `
+      <button type="button" class="tv-card ${isPortrait ? 'portrait' : ''}" data-kind="${esc(card.kind)}" data-id="${card.id}">
+        <div class="card-frame">
+          ${artUrl
+            ? `<img class="card-art" src="${artUrl}" alt="${esc(card.title)}" loading="lazy" decoding="async" />`
+            : `<div class="card-placeholder">${esc(card.title)}</div>`}
+          <div class="card-sheen"></div>
+          ${!isPortrait ? '<div class="card-scrim"></div>' : ''}
+          ${!isPortrait && card.logoPath
+            ? `<img class="card-logo" src="${TMDB_IMG}/w300${card.logoPath}" alt="" loading="lazy" decoding="async" />`
+            : ''}
+        </div>
+        <div class="card-caption">
+          <div class="card-title">${esc(card.title)}</div>
+          <div class="card-sub">${esc(subParts.join(' · '))}</div>
+        </div>
+      </button>
+    `;
+  }
+
+  function updateEdgeFade(row) {
+    row.toggleAttribute('data-fade-left', row.scrollLeft > 12);
+    row.toggleAttribute('data-fade-right', row.scrollLeft + row.clientWidth < row.scrollWidth - 12);
+  }
+
+  function wireCards(root) {
+    $$('.tv-card', root).forEach((cardEl) => {
+      const frame = $('.card-frame', cardEl);
+      if (frame) {
+        frame.addEventListener('pointermove', (ev) => {
+          const r = frame.getBoundingClientRect();
+          frame.style.setProperty('--mx', `${ev.clientX - r.left}px`);
+          frame.style.setProperty('--my', `${ev.clientY - r.top}px`);
+        }, { passive: true });
+      }
+      cardEl.addEventListener('click', () => {
+        $$('.tv-card.vt-active').forEach((el) => el.classList.remove('vt-active'));
+        cardEl.classList.add('vt-active');
+        const kind = cardEl.dataset.kind;
+        const id = Number(cardEl.dataset.id);
+        if (kind === 'person') openPersonDetail(id);
+        else openTitleDetail(kind, id, false);
+      });
+    });
+  }
+
+  function renderDiscoverShelves(data) {
+    const root = $('#discover-shelves');
+    const hasHero = (data.hero || []).length > 0;
+    root.classList.toggle('over-hero', hasHero);
+
+    const shelves = [
+      { title: '精选 4K 剧照推荐', mode: 'landscape', items: data.featuredLandscape || [] },
+      { title: '按流媒体与影业厂牌探索', mode: 'brands', items: [] },
+      { title: '热门整季剧集', mode: 'landscape', items: (data.tv || []).filter((c) => c.backdropPath) },
+      { title: '院线高分电影', mode: 'portrait', items: data.movies || [] },
+      { title: '影史殿堂 · 必收蓝光原盘', mode: 'portrait', items: data.topRated || [] },
+    ];
+
+    root.innerHTML = shelves.map((s, idx) => {
+      if (s.mode === 'brands') {
+        return `
+          <section class="shelf-section">
+            <div class="section-head"><h2>${esc(s.title)}</h2></div>
+            <div class="brand-strip">
+              ${Object.entries(BRAND_LABELS).map(([k, label]) =>
+                `<button type="button" class="brand-tile" data-open-brand="${k}">${esc(label)}</button>`
+              ).join('')}
+            </div>
+          </section>
+        `;
+      }
+      if (!s.items.length) return '';
+      return `
+        <section class="shelf-section">
+          <div class="section-head"><h2>${esc(s.title)}</h2></div>
+          <div class="shelf-wrap">
+            <button type="button" class="shelf-nav prev" data-scroll-dir="-1" data-shelf="${idx}" aria-label="向左滚动">‹</button>
+            <div class="shelf-row" id="shelf-row-${idx}">
+              ${s.items.map((item) => cardHtml(item, s.mode)).join('')}
+            </div>
+            <button type="button" class="shelf-nav next" data-scroll-dir="1" data-shelf="${idx}" aria-label="向右滚动">›</button>
+          </div>
+        </section>
+      `;
+    }).join('');
+
+    $$('.shelf-row', root).forEach((row) => {
+      updateEdgeFade(row);
+      row.addEventListener('scroll', () => updateEdgeFade(row), { passive: true });
+    });
+
+    $$('.shelf-nav', root).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const row = $(`#shelf-row-${btn.dataset.shelf}`);
+        const dir = Number(btn.dataset.scrollDir);
+        row.scrollBy({ left: dir * Math.max(540, row.clientWidth * 0.78), behavior: 'smooth' });
+      });
+    });
+
+    $$('[data-open-brand]', root).forEach((b) => {
+      b.addEventListener('click', () => loadBrandView(b.dataset.openBrand));
+    });
+
+    wireCards(root);
+  }
+
+  // ---------- Studio Brand Discovery ----------
+  async function loadBrandView(brandKey) {
+    switchView('discover');
+    $$('.side-brand').forEach((b) => b.classList.toggle('active', b.dataset.brand === brandKey));
+    $$('.side-item[data-view]').forEach((b) => b.classList.remove('active'));
+    $('#hero-billboard').hidden = true;
+    $('#discover-shelves').hidden = true;
+    const sec = $('#brand-result-section');
+    const grid = $('#brand-result-grid');
+    sec.hidden = false;
+    $('#switch-to-direct-search').hidden = true;
+    $('#brand-result-heading').textContent = BRAND_LABELS[brandKey] || brandKey;
+    grid.innerHTML = `<div class="empty-box" style="grid-column:1/-1"><span class="spinner"></span>正在载入厂牌片单与官方 Logo...</div>`;
+    try {
+      const cards = await api(`/api/tmdb/brand/${brandKey}`);
+      grid.innerHTML = cards.map((c) => cardHtml(c, 'landscape')).join('');
+      wireCards(grid);
+    } catch (e) {
+      grid.innerHTML = `<div class="empty-box" style="grid-column:1/-1">加载失败：${esc(e.message)}</div>`;
+    }
+  }
+
+  function clearBrandOrSearchSection() {
+    $('#brand-result-section').hidden = true;
+    $('#discover-shelves').hidden = false;
+    if (state.home?.hero?.length) $('#hero-billboard').hidden = false;
+    $$('.side-brand').forEach((b) => b.classList.remove('active'));
+    $$('.side-item[data-view="discover"]').forEach((b) => b.classList.add('active'));
+  }
+
+  // ---------- Spotlight Search Dialog ----------
+  function openSpotlight() {
+    closeSidebar(true);
+    const dlg = $('#spotlight-dialog');
+    if (!dlg.open) dlg.showModal();
+    const inp = $('#spotlight-input');
+    inp.focus();
+    inp.select();
+  }
+
+  async function runSpotlightQuery(q) {
+    const trimmed = q.trim();
+    state.lastSearchQuery = trimmed;
+    const box = $('#spotlight-results');
+    if (!trimmed) {
+      box.innerHTML = `
+        <div class="spotlight-hints">
+          <span class="hint-label">快捷厂牌：</span>
+          ${Object.entries(BRAND_LABELS).slice(0, 5).map(([k, l]) =>
+            `<button type="button" class="chip" data-sp-brand="${k}">${esc(l.split(' ')[0])}</button>`
+          ).join('')}
+        </div>
+      `;
+      wireSpotlightBrandChips();
+      return;
+    }
+
+    if (!state.status?.hasTmdbKey) {
+      box.innerHTML = `<div style="font-size:13px;color:var(--text-muted);padding:8px 0">未配置 TMDB Key，按回车将直接用 Prowlarr 搜索「${esc(trimmed)}」。</div>`;
+      return;
+    }
+
+    box.innerHTML = `<div style="padding:14px 4px;color:var(--text-muted);font-size:13px"><span class="spinner"></span>正在检索「${esc(trimmed)}」...</div>`;
+    try {
+      const items = await api(`/api/tmdb/search?q=${encodeURIComponent(trimmed)}`);
+      if (!items.length) {
+        box.innerHTML = `<div style="padding:14px 4px;color:var(--text-muted);font-size:13px">TMDB 无匹配结果，可点右侧「直搜种子」用 Prowlarr 检索。</div>`;
+        return;
+      }
+      box.innerHTML = `<div class="spotlight-list">${items.slice(0, 8).map((c) => {
+        const img = c.posterPath ? `${TMDB_IMG}/w185${c.posterPath}` : '';
+        const kLabel = c.kind === 'tv' ? '剧集' : c.kind === 'person' ? '影人' : '电影';
+        return `
+          <button type="button" class="sp-row" data-sp-kind="${esc(c.kind)}" data-sp-id="${c.id}">
+            ${img ? `<img class="sp-thumb" src="${img}" alt="" />` : `<div class="sp-thumb"></div>`}
+            <div>
+              <div class="sp-title">${esc(c.title)}</div>
+              <div class="sp-meta">${kLabel}${c.year ? ` · ${esc(c.year)}` : ''}${c.rating > 0 ? ` · ★ ${c.rating.toFixed(1)}` : ''}${c.originalTitle && c.originalTitle !== c.title ? ` · ${esc(c.originalTitle)}` : ''}</div>
+            </div>
+          </button>
+        `;
+      }).join('')}</div>`;
+
+      $$('.sp-row', box).forEach((row) => {
+        row.addEventListener('click', async () => {
+          await closeDialog($('#spotlight-dialog'));
+          const k = row.dataset.spKind, id = Number(row.dataset.spId);
+          if (k === 'person') openPersonDetail(id);
+          else openTitleDetail(k, id, false);
+        });
+      });
+    } catch (e) {
+      box.innerHTML = `<div style="padding:12px 4px;color:var(--danger);font-size:13px">${esc(e.message)}</div>`;
+    }
+  }
+
+  function wireSpotlightBrandChips() {
+    $$('[data-sp-brand]', $('#spotlight-dialog')).forEach((c) => {
+      c.addEventListener('click', async () => {
+        await closeDialog($('#spotlight-dialog'));
+        loadBrandView(c.dataset.spBrand);
+      });
+    });
+  }
+
+  // ---------- Cinema Title / Person Detail Modal ----------
+  async function openTitleDetail(kind, id, autoSearch = false) {
+    const dialog = $('#detail-dialog');
+    const body = $('#detail-body');
+    body.innerHTML = `<div class="empty-box" style="margin:40px"><span class="spinner"></span>正在载入影片详情...</div>`;
+    if (!dialog.open) {
+      if (document.startViewTransition) document.startViewTransition(() => dialog.showModal());
+      else dialog.showModal();
+    }
+
+    try {
+      const d = await api(`/api/tmdb/title/${kind}/${id}`);
+      const backdrop = d.backdropPath ? `${TMDB_IMG}/w1280${d.backdropPath}` : '';
+      const poster = d.posterPath ? `${TMDB_IMG}/w342${d.posterPath}` : '';
+      const isTv = d.kind === 'tv';
+      const defaultQuery = isTv
+        ? `${d.originalTitle || d.title} S01`
+        : `${d.originalTitle || d.title} ${d.year || ''}`.trim();
+
+      const seasonsHtml = isTv && d.seasons && d.seasons.length > 0
+        ? `<div class="season-pills">
+            <button type="button" class="chip active" data-season-q="${esc(d.originalTitle || d.title)} S01">第 1 季 (S01)</button>
+            ${d.seasons.slice(1, 10).map((s) => {
+              const code = `S${String(s.seasonNumber).padStart(2, '0')}`;
+              return `<button type="button" class="chip" data-season-q="${esc(d.originalTitle || d.title)} ${code}">第 ${s.seasonNumber} 季 (${code})</button>`;
+            }).join('')}
+            <button type="button" class="chip" data-season-q="${esc(d.originalTitle || d.title)} Complete">全季合集</button>
+          </div>`
+        : '';
+
+      const castItems = [];
+      if (d.director) castItems.push({ ...d.director, character: '导演' });
+      (d.cast || []).forEach((c) => castItems.push(c));
+
+      body.innerHTML = `
+        <div class="detail-hero" style="${backdrop ? `background-image:url(${backdrop})` : ''}">
+          <div class="detail-hero-scrim"></div>
+          <div class="detail-hero-inner">
+            ${poster ? `<img class="detail-poster" src="${poster}" alt="${esc(d.title)}" />` : ''}
+            <div class="detail-heading-col">
+              ${d.logoPath
+                ? `<img class="detail-logo" src="${TMDB_IMG}/w500${d.logoPath}" alt="${esc(d.title)}" />
+                   <h2 class="sr-only" id="detail-title" tabindex="-1">${esc(d.title)}</h2>`
+                : `<h2 class="detail-title" id="detail-title" tabindex="-1">${esc(d.title)}</h2>`}
+              ${d.originalTitle && d.originalTitle !== d.title ? `<div class="detail-orig">${esc(d.title)} · ${esc(d.originalTitle)}</div>` : ''}
+              <div class="detail-facts">
+                <span class="meta-micro">4K UHD</span>
+                <span class="meta-star">★ ${(d.rating || 0).toFixed(1)}</span>
+                ${d.year ? `<span>· ${esc(d.year)}</span>` : ''}
+                ${d.runtime ? `<span>· ${d.runtime} 分钟</span>` : ''}
+                ${(d.genres || []).slice(0, 3).map((g) => `<span>· ${esc(g)}</span>`).join('')}
+                ${d.trailerKey ? `<a class="btn btn-sm btn-glass" href="https://www.youtube.com/watch?v=${esc(d.trailerKey)}" target="_blank" rel="noreferrer">▶ 预告片</a>` : ''}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="detail-content">
+          ${d.overview ? `<p class="detail-overview">${esc(d.overview)}</p>` : ''}
+
+          ${castItems.length > 0 ? `
+            <div>
+              <div class="detail-section-title">主创与演职员</div>
+              <div class="cast-row">
+                ${castItems.map((p) => `
+                  <button type="button" class="cast-pill" data-person-id="${p.id}">
+                    ${p.profilePath
+                      ? `<img class="cast-avatar" src="${TMDB_IMG}/w185${p.profilePath}" alt="${esc(p.name)}" loading="lazy" />`
+                      : `<span class="cast-avatar" style="display:grid;place-items:center;font-size:12px;color:var(--text-muted)">👤</span>`}
+                    <div>
+                      <div class="cast-name">${esc(p.name)}</div>
+                      <div class="cast-role">${esc(p.character || '')}</div>
+                    </div>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          <div>
+            <div class="detail-section-title">
+              <span>4K 蓝光片源（LG OLED C5 音画评分）</span>
+              <span style="font-size:12px;font-weight:400;color:var(--text-muted)">直落：${isTv ? 'D:\\电视剧' : 'D:\\电影'}</span>
+            </div>
+            ${seasonsHtml}
+            <form class="detail-search-bar" id="detail-search-form">
+              <input type="search" id="detail-search-input" class="field-input" value="${esc(defaultQuery)}" />
+              <button type="submit" class="btn btn-primary btn-sm">搜索 4K 蓝光</button>
+            </form>
+            <div id="detail-releases" class="release-list">
+              <div class="empty-box">点击「搜索 4K 蓝光」自动冷启 Prowlarr，并按杜比视界 + TrueHD Atmos 自动排序。</div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      $('#detail-title', body)?.focus({ preventScroll: true });
+
+      $$('[data-person-id]', body).forEach((pBtn) => {
+        pBtn.addEventListener('click', () => openPersonDetail(Number(pBtn.dataset.personId)));
+      });
+      $$('[data-season-q]', body).forEach((sBtn) => {
+        sBtn.addEventListener('click', () => {
+          $$('[data-season-q]', body).forEach((b) => b.classList.remove('active'));
+          sBtn.classList.add('active');
+          $('#detail-search-input', body).value = sBtn.dataset.seasonQ;
+          runDetailReleaseSearch(sBtn.dataset.seasonQ, isTv ? 'tv' : 'movies');
+        });
+      });
+      $('#detail-search-form', body).addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        runDetailReleaseSearch($('#detail-search-input', body).value.trim(), isTv ? 'tv' : 'movies');
+      });
+
+      if (autoSearch) runDetailReleaseSearch(defaultQuery, isTv ? 'tv' : 'movies');
+    } catch (e) {
+      body.innerHTML = `<div class="empty-box" style="margin:40px">详情加载失败：${esc(e.message)}</div>`;
+    }
+  }
+
+  async function openPersonDetail(personId) {
+    const dialog = $('#detail-dialog');
+    const body = $('#detail-body');
+    body.innerHTML = `<div class="empty-box" style="margin:40px"><span class="spinner"></span>正在载入影人作品集...</div>`;
+    if (!dialog.open) dialog.showModal();
+
+    try {
+      const p = await api(`/api/tmdb/person/${personId}`);
+      const avatar = p.profilePath ? `${TMDB_IMG}/w342${p.profilePath}` : '';
+      const heroBg = p.knownFor?.[0]?.backdropPath ? `${TMDB_IMG}/w1280${p.knownFor[0].backdropPath}` : '';
+      body.innerHTML = `
+        <div class="detail-hero" style="${heroBg ? `background-image:url(${heroBg})` : ''}">
+          <div class="detail-hero-scrim"></div>
+          <div class="detail-hero-inner">
+            ${avatar ? `<img class="detail-poster" src="${avatar}" alt="${esc(p.name)}" />` : ''}
+            <div class="detail-heading-col">
+              <div class="eyebrow">${esc(p.department || 'FILMOGRAPHY')}</div>
+              <h2 class="detail-title" id="detail-title" tabindex="-1">${esc(p.name)}</h2>
+              <div class="detail-facts">
+                ${p.birthday ? `<span>生于 ${esc(p.birthday)}</span>` : ''}
+                ${p.placeOfBirth ? `<span>· ${esc(p.placeOfBirth)}</span>` : ''}
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="detail-content">
+          ${p.biography ? `<p class="detail-overview">${esc(p.biography.slice(0, 420))}${p.biography.length > 420 ? '…' : ''}</p>` : ''}
+          <div>
+            <div class="detail-section-title">代表作品</div>
+            <div class="poster-grid" id="person-filmography">
+              ${(p.knownFor || []).map((c) => cardHtml(c, 'portrait')).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+      $('#detail-title', body)?.focus({ preventScroll: true });
+      wireCards($('#person-filmography', body));
+    } catch (e) {
+      body.innerHTML = `<div class="empty-box" style="margin:40px">影人加载失败：${esc(e.message)}</div>`;
+    }
+  }
+
+  async function runDetailReleaseSearch(query, targetCategory) {
+    const listEl = $('#detail-releases');
+    if (!query) return;
+    listEl.innerHTML = `<div class="empty-box"><span class="spinner"></span>正在唤醒 Prowlarr 并检索「${esc(query)}」...</div>`;
+    try {
+      const catParam = targetCategory === 'tv' ? 'all' : 'movie';
+      const items = await api(`/api/search?q=${encodeURIComponent(query)}&category=${catParam}`);
+      renderReleaseCards(listEl, items, targetCategory);
+      refreshStatus();
+    } catch (e) {
+      listEl.innerHTML = `<div class="empty-box">搜索失败：${esc(e.message)}</div>`;
+    }
+  }
+
+  // ---------- Releases & Direct Search ----------
+  function renderReleaseCards(container, items, forcedCategory = null) {
+    if (!items || !items.length) {
+      container.innerHTML = `<div class="empty-box">未找到匹配的蓝光种子，建议精简英文片名或去掉年份重试。</div>`;
+      return;
+    }
+
+    container.innerHTML = items.map((r, idx) => {
+      const b = r.badges || {};
+      const grabbed = state.grabbedGuids.has(r.guid);
+      const targetCat = forcedCategory || (r.isTv ? 'tv' : 'movies');
+      const cardCls = r.lgC5Good && r.lgC5Score >= 1500 ? 'recommended' : !r.lgC5Good ? 'penalized' : '';
+      return `
+        <article class="release-card ${cardCls}">
+          <div class="release-main">
+            <div class="release-title">${esc(r.title)}</div>
+            <div class="release-meta">
+              ${b.resolution ? `<span class="spec-badge uhd">${esc(b.resolution)}</span>` : ''}
+              ${b.remux ? `<span class="spec-badge uhd">REMUX</span>` : ''}
+              ${b.dolbyVision ? `<span class="spec-badge dv">Dolby Vision</span>` : b.hdr ? `<span class="spec-badge dv">HDR</span>` : ''}
+              ${b.truehd ? `<span class="spec-badge truehd">TrueHD${b.atmos ? ' Atmos' : ''}</span>` : b.ddp ? `<span class="spec-badge truehd">DD+</span>` : ''}
+              ${b.pureDts ? `<span class="spec-badge dts">纯 DTS 降权</span>` : ''}
+              <span class="spec-badge">${esc(r.indexer)}</span>
+              <span style="color:var(--text-muted)">${fmtBytes(r.sizeBytes)}</span>
+              <span style="color:var(--ok)">↑ ${r.seeders} 做种</span>
+              <span style="color:${r.lgC5Good ? 'var(--text)' : 'var(--danger)'};font-weight:600">${esc(r.lgC5Tag)}</span>
+            </div>
+          </div>
+          <div class="release-actions">
+            ${grabbed
+              ? `<button type="button" class="btn btn-sm btn-glass" data-goto-downloads>已推送 · 看队列 →</button>`
+              : `<button type="button" class="btn btn-sm ${r.lgC5Good ? 'btn-primary' : 'btn-glass'}" data-grab-idx="${idx}" data-grab-cat="${targetCat}">
+                  ${targetCat === 'tv' ? '下到剧集' : '下到电影'}
+                </button>`}
+          </div>
+        </article>
+      `;
+    }).join('');
+
+    $$('[data-goto-downloads]', container).forEach((b) => {
+      b.addEventListener('click', () => {
+        closeDialog($('#detail-dialog'));
+        switchView('downloads');
+      });
+    });
+
+    $$('[data-grab-idx]', container).forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const rel = items[Number(btn.dataset.grabIdx)];
+        const cat = btn.dataset.grabCat;
+        const url = rel.magnetUrl || rel.downloadUrl || '';
+        btn.disabled = true;
+        btn.textContent = '唤醒 qB...';
+        try {
+          const res = await api('/api/qb/grab', {
+            method: 'POST',
+            body: JSON.stringify({ url, title: rel.title, category: cat }),
+          });
+          state.grabbedGuids.add(rel.guid);
+          toast(res.message || '已推送至 qBittorrent');
+          renderReleaseCards(container, items, forcedCategory);
+          refreshStatus();
+        } catch (e) {
+          toast(e.message, 'err');
+          btn.disabled = false;
+          btn.textContent = '重试';
+        }
+      });
+    });
+  }
+
+  async function runDirectSearch(query) {
+    const q = (query ?? $('#direct-search-input').value).trim();
+    if (!q) return;
+    $('#direct-search-input').value = q;
+    const listEl = $('#direct-search-results');
+    const metaEl = $('#direct-search-meta');
+    listEl.innerHTML = `<div class="empty-box"><span class="spinner"></span>正在唤醒 Prowlarr 并检索「${esc(q)}」...</div>`;
+    try {
+      const items = await api(`/api/search?q=${encodeURIComponent(q)}&category=${state.directCat}`);
+      state.directResults = items;
+      applyDirectFilters();
+      metaEl.textContent = `共返回 ${items.length} 条结果（按 LG C5 评分与做种数排序）`;
+      refreshStatus();
+    } catch (e) {
+      listEl.innerHTML = `<div class="empty-box">搜索失败：${esc(e.message)}</div>`;
+      metaEl.textContent = '搜索出错';
+    }
+  }
+
+  function applyDirectFilters() {
+    const c5Only = $('#filter-c5-only').checked;
+    const only4k = $('#filter-4k-only').checked;
+    const filtered = state.directResults.filter((r) => {
+      if (c5Only && !r.lgC5Good) return false;
+      if (only4k && r.badges?.resolution !== '4K') return false;
+      return true;
+    });
+    renderReleaseCards($('#direct-search-results'), filtered, null);
+  }
+
+  // ---------- Downloads Tab ----------
+  async function loadDownloads() {
+    try {
+      const snap = await api('/api/qb/snapshot');
+      const badge = $('#nav-dl-badge');
+      const activeCount = (snap.tasks || []).filter((t) => !t.paused && t.progress < 0.9999).length;
+      badge.hidden = activeCount === 0;
+      badge.textContent = String(activeCount);
+
+      $('#stat-down').textContent = fmtSpeed(snap.downBps);
+      $('#stat-up').textContent = fmtSpeed(snap.upBps);
+      $('#stat-count').textContent = snap.online ? `${snap.tasks.length} 个任务` : '深度休眠 (0 MB)';
+
+      const list = $('#downloads-list');
+      if (!snap.online) {
+        list.innerHTML = `
+          <div class="empty-box">
+            qBittorrent 当前处于 <strong>深度休眠状态（0 MB 内存）</strong>，点片下载时将自动冷启。
+            <button type="button" class="btn btn-sm btn-primary" id="dl-wake-qb" style="margin-left:10px">手动唤醒</button>
+          </div>
+        `;
+        $('#dl-wake-qb', list)?.addEventListener('click', async () => {
+          await api('/api/services/qbittorrent/start', { method: 'POST' });
+          toast('正在唤醒 qBittorrent...');
+          setTimeout(() => { loadDownloads(); refreshStatus(); }, 1800);
+        });
+        return;
+      }
+
+      if (!snap.tasks.length) {
+        list.innerHTML = `<div class="empty-box">下载队列为空（闲置达阈值后将自动休眠归零）。</div>`;
+        return;
+      }
+
+      list.innerHTML = snap.tasks.map((t) => {
+        const pct = Math.round((t.progress || 0) * 1000) / 10;
+        const catLabel = t.category === 'tv' ? '剧集 → D:\\电视剧' : t.category === 'movies' ? '电影 → D:\\电影' : (t.category || '默认');
+        return `
+          <article class="queue-item">
+            <div class="queue-top">
+              <div class="queue-name">${esc(t.name)}</div>
+              <div class="engine-btns">
+                <button type="button" class="btn btn-sm btn-glass" data-qb-toggle="${esc(t.hash)}" data-paused="${t.paused ? '1' : '0'}">${t.paused ? '继续' : '暂停'}</button>
+                <button type="button" class="btn btn-sm btn-danger" data-qb-del="${esc(t.hash)}">移除</button>
+              </div>
+            </div>
+            <div class="queue-bar"><div class="queue-bar-fill" style="width:${pct}%"></div></div>
+            <div class="queue-foot">
+              <span>${pct.toFixed(1)}% · ${fmtBytes(t.sizeBytes)} · <span class="spec-badge">${esc(catLabel)}</span></span>
+              <span>↓ ${fmtSpeed(t.dlspeedBps)} · ↑ ${fmtSpeed(t.upspeedBps)} · 剩余 ${fmtEta(t.etaSecs)} · ${esc(t.state)}</span>
+            </div>
+          </article>
+        `;
+      }).join('');
+
+      $$('[data-qb-toggle]', list).forEach((b) => {
+        b.addEventListener('click', async () => {
+          await api('/api/qb/pause', { method: 'POST', body: JSON.stringify({ hashes: b.dataset.qbToggle, paused: b.dataset.paused !== '1' }) });
+          loadDownloads();
+        });
+      });
+      $$('[data-qb-del]', list).forEach((b) => {
+        b.addEventListener('click', async () => {
+          const deleteFiles = confirm('是否同时删除硬盘上已下载的文件？\n确定 = 删除文件；取消 = 仅移除任务。');
+          await api('/api/qb/delete', { method: 'POST', body: JSON.stringify({ hash: b.dataset.qbDel, deleteFiles }) });
+          toast('任务已移除');
+          loadDownloads();
+        });
+      });
+    } catch (e) {
+      console.warn('qb snapshot failed:', e);
+    }
+  }
+
+  function startDownloadPoll() {
+    stopDownloadPoll();
+    state.dlTimer = setInterval(() => {
+      if (!document.hidden && state.view === 'downloads') loadDownloads();
+    }, 2200);
+  }
+  function stopDownloadPoll() {
+    if (state.dlTimer) { clearInterval(state.dlTimer); state.dlTimer = null; }
+  }
+
+  // ---------- Settings Dialog ----------
+  function openSettingsDialog() {
+    closeSidebar(true);
+    const snap = state.status;
+    if (snap) {
+      $('#set-install-dir').value = snap.installDir || 'D:\\MediaStack';
+      $('#set-movies-dir').value = snap.moviesDir || 'D:\\电影';
+      $('#set-tv-dir').value = snap.tvDir || 'D:\\电视剧';
+      $('#set-idle-mins').value = String(snap.idleSleepMins ?? 15);
+      $('#set-autostart').checked = !!snap.autostartEnabled;
+      $('#set-tmdb-status').textContent = snap.hasTmdbKey
+        ? '✓ 已配置 TMDB Key（留空保留现有 Key；输入 __CLEAR__ 可清除）'
+        : '尚未配置 TMDB Key（填入后立即解锁 4K 影院海报墙）';
+    }
+    $('#set-tmdb-key').value = '';
+    $('#settings-dialog').showModal();
+  }
+
+  async function saveSettings(ev) {
+    ev.preventDefault();
+    const btn = $('#settings-save-btn');
+    btn.disabled = true;
+    try {
+      await api('/api/settings', {
+        method: 'POST',
+        body: JSON.stringify({
+          installDir: $('#set-install-dir').value.trim(),
+          moviesDir: $('#set-movies-dir').value.trim(),
+          tvDir: $('#set-tv-dir').value.trim(),
+          tmdbApiKey: $('#set-tmdb-key').value.trim(),
+          idleSleepMins: Number($('#set-idle-mins').value) || 0,
+        }),
+      });
+      await api('/api/autostart', {
+        method: 'POST',
+        body: JSON.stringify({ enabled: $('#set-autostart').checked }),
+      });
+      toast('设置已保存并同步 qBittorrent 分类目录');
+      await closeDialog($('#settings-dialog'));
+      await refreshStatus();
+      loadHome();
+    } catch (e) {
+      toast(e.message, 'err');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // ---------- Boot ----------
+  function boot() {
+    syncNavTrigger('discover');
+    wireDialog($('#detail-dialog'));
+    wireDialog($('#settings-dialog'));
+    wireDialog($('#spotlight-dialog'));
+    wireSpotlightBrandChips();
+
+    // Floating sidebar interactions: click pill OR hover left edge
+    $('#nav-trigger').addEventListener('click', () => openSidebar(true));
+    $('#edge-hotzone').addEventListener('pointerenter', () => openSidebar(false));
+    $('#glass-sidebar').addEventListener('pointerenter', () => clearTimeout(state.sidebarCloseTimer));
+    $('#glass-sidebar').addEventListener('pointerleave', () => {
+      if (!state.sidebarPinned) closeSidebar(false);
+    });
+    $('#sidebar-collapse-btn').addEventListener('click', () => closeSidebar(true));
+    $('#sidebar-scrim').addEventListener('click', () => closeSidebar(true));
+
+    // Sidebar navigation
+    $$('.side-item[data-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (btn.dataset.view === 'discover') clearBrandOrSearchSection();
+        switchView(btn.dataset.view);
+      });
+    });
+    $$('.side-brand').forEach((btn) => {
+      btn.addEventListener('click', () => loadBrandView(btn.dataset.brand));
+    });
+    $('#side-search-btn').addEventListener('click', openSpotlight);
+    $('#side-shuffle-btn').addEventListener('click', () => {
+      state.artSeed += 1;
+      closeSidebar(true);
+      if (state.home?.configured) {
+        paintHero(state.home.hero[state.heroIdx]);
+        renderDiscoverShelves(state.home);
+        toast('已轮换一批官方剧照');
+      }
+    });
+
+    $('#open-spotlight-btn').addEventListener('click', openSpotlight);
+    $('#engine-status-chip').addEventListener('click', () => switchView('engines'));
+    $('#open-settings-btn').addEventListener('click', openSettingsDialog);
+    $('#banner-open-settings').addEventListener('click', openSettingsDialog);
+    $('#clear-brand-section').addEventListener('click', clearBrandOrSearchSection);
+
+    // Spotlight search input & submit
+    $('#spotlight-input').addEventListener('input', (ev) => {
+      clearTimeout(state.spotlightTimer);
+      const val = ev.target.value;
+      state.spotlightTimer = setTimeout(() => runSpotlightQuery(val), 280);
+    });
+    $('#spotlight-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const q = $('#spotlight-input').value.trim();
+      if (!q) return;
+      if (!state.status?.hasTmdbKey) {
+        await closeDialog($('#spotlight-dialog'));
+        switchView('search');
+        runDirectSearch(q);
+      } else {
+        runSpotlightQuery(q);
+      }
+    });
+    $('#spotlight-direct-btn').addEventListener('click', async () => {
+      const q = $('#spotlight-input').value.trim();
+      await closeDialog($('#spotlight-dialog'));
+      switchView('search');
+      if (q) runDirectSearch(q);
+      else $('#direct-search-input').focus();
+    });
+
+    // Global keyboard shortcuts ("/" -> Spotlight, "Esc" -> close sidebar)
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && document.body.classList.contains('sidebar-open')) {
+        closeSidebar(true);
+      }
+      if ((ev.key === '/' || ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k'))
+        && !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
+        ev.preventDefault();
+        openSpotlight();
+      }
+    });
+
+    // Dialog close controls
+    $('#detail-close-btn').addEventListener('click', () => closeDialog($('#detail-dialog')));
+    $('#settings-close-btn').addEventListener('click', () => closeDialog($('#settings-dialog')));
+    $('#settings-cancel-btn').addEventListener('click', () => closeDialog($('#settings-dialog')));
+    $('#settings-form').addEventListener('submit', saveSettings);
+
+    // Direct search controls
+    $('#direct-search-form').addEventListener('submit', (ev) => { ev.preventDefault(); runDirectSearch(); });
+    $$('#search-cat-group .chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        $$('#search-cat-group .chip').forEach((c) => c.classList.remove('active'));
+        chip.classList.add('active');
+        state.directCat = chip.dataset.cat;
+        if ($('#direct-search-input').value.trim()) runDirectSearch();
+      });
+    });
+    $('#filter-c5-only').addEventListener('change', applyDirectFilters);
+    $('#filter-4k-only').addEventListener('change', applyDirectFilters);
+
+    // Download controls
+    $('#dl-refresh-btn').addEventListener('click', loadDownloads);
+    $('#dl-pause-all-btn').addEventListener('click', async () => {
+      await api('/api/qb/pause', { method: 'POST', body: JSON.stringify({ hashes: 'all', paused: true }) });
+      toast('已暂停全部任务');
+      loadDownloads();
+    });
+    $('#dl-resume-all-btn').addEventListener('click', async () => {
+      await api('/api/qb/pause', { method: 'POST', body: JSON.stringify({ hashes: 'all', paused: false }) });
+      toast('已恢复全部任务');
+      loadDownloads();
+    });
+
+    // Engine controls
+    $('#eng-start-all').addEventListener('click', async () => {
+      await api('/api/services/all/start', { method: 'POST' });
+      toast('正在唤醒全部引擎...');
+      setTimeout(refreshStatus, 1000);
+    });
+    $('#eng-stop-all').addEventListener('click', async () => {
+      await api('/api/services/all/stop', { method: 'POST' });
+      toast('已下发全部引擎优雅休眠');
+      setTimeout(refreshStatus, 1000);
+    });
+    $$('[data-log]').forEach((b) => b.addEventListener('click', () => loadLogs(b.dataset.log)));
+    $('#refresh-logs-btn').addEventListener('click', () => loadLogs(state.activeLogService));
+
+    refreshStatus();
+    loadHome();
+    setInterval(() => { if (!document.hidden) refreshStatus(); }, 10000);
+  }
+
+  boot();
+})();

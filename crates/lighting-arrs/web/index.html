@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark" />
+  <title>LightingArrs</title>
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+  <!-- Invisible Left-Edge Hover Trigger Zone (Apple TV Auto-Reveal Sidebar) -->
+  <div class="edge-hotzone" id="edge-hotzone" aria-hidden="true"></div>
+
+  <!-- Top-Left Floating Liquid Glass Nav Pill (visible when sidebar is collapsed) -->
+  <button type="button" class="float-pill nav-trigger" id="nav-trigger" aria-label="展开导航侧边栏" aria-expanded="false">
+    <svg class="pill-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+      <path d="M15 18l-6-6 6-6"></path>
+    </svg>
+    <span class="pill-icon" id="nav-trigger-icon" aria-hidden="true"></span>
+    <span class="pill-label" id="nav-trigger-label">影院</span>
+  </button>
+
+  <!-- Top-Right Minimal Floating Glass Utilities -->
+  <div class="float-cluster">
+    <button type="button" class="float-pill icon-pill" id="open-spotlight-btn" title="快速搜索 (/)" aria-label="快速搜索">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <circle cx="11" cy="11" r="7"></circle>
+        <path d="m20 20-3.5-3.5"></path>
+      </svg>
+    </button>
+    <button type="button" class="float-pill status-pill" id="engine-status-chip" title="查看引擎与自动休眠状态">
+      <span class="dot" id="chip-dot"></span>
+      <span id="chip-text">休眠</span>
+    </button>
+  </div>
+
+  <!-- Backdrop scrim when sidebar is open on narrow screens or clicked -->
+  <div class="sidebar-scrim" id="sidebar-scrim" hidden></div>
+
+  <!-- Floating Apple TV Liquid Glass Sidebar -->
+  <aside class="glass-sidebar" id="glass-sidebar" aria-label="主导航侧边栏">
+    <div class="sidebar-brand">
+      <span class="brand-mark" aria-hidden="true">⚡</span>
+      <span class="brand-word">Lighting<span>Arrs</span></span>
+      <button type="button" class="sidebar-collapse-btn" id="sidebar-collapse-btn" title="收起侧边栏" aria-label="收起侧边栏">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M15 18l-6-6 6-6"></path>
+        </svg>
+      </button>
+    </div>
+
+    <nav class="sidebar-nav">
+      <button type="button" class="side-item" id="side-search-btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path>
+        </svg>
+        <span>搜索片库</span>
+        <kbd class="side-kbd">/</kbd>
+      </button>
+
+      <button type="button" class="side-item active" data-view="discover">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+          <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1v-9.5Z"></path>
+        </svg>
+        <span>影院首页</span>
+      </button>
+
+      <button type="button" class="side-item" data-view="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="3"></circle>
+        </svg>
+        <span>蓝光直搜</span>
+      </button>
+
+      <button type="button" class="side-item" data-view="downloads">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+          <path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"></path>
+        </svg>
+        <span>下载队列</span>
+        <span class="side-badge" id="nav-dl-badge" hidden>0</span>
+      </button>
+
+      <button type="button" class="side-item" data-view="engines">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+          <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"></path>
+        </svg>
+        <span>引擎休眠</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-divider"></div>
+
+    <div class="sidebar-section-label">厂牌精选</div>
+    <div class="sidebar-brands">
+      <button type="button" class="side-item side-brand" data-brand="apple"><span>Apple TV+</span></button>
+      <button type="button" class="side-item side-brand" data-brand="hbo"><span>HBO 剧集</span></button>
+      <button type="button" class="side-item side-brand" data-brand="a24"><span>A24 影业</span></button>
+      <button type="button" class="side-item side-brand" data-brand="disney"><span>Disney &amp; Pixar</span></button>
+      <button type="button" class="side-item side-brand" data-brand="netflix"><span>Netflix 原创</span></button>
+      <button type="button" class="side-item side-brand" data-brand="scifi"><span>高分科幻原盘</span></button>
+    </div>
+
+    <div class="sidebar-foot">
+      <button type="button" class="side-item" id="side-shuffle-btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+          <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"></path><path d="M21 3v5h-5"></path>
+        </svg>
+        <span>换一批剧照</span>
+      </button>
+      <button type="button" class="side-item" id="open-settings-btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"></path>
+        </svg>
+        <span>设置</span>
+      </button>
+    </div>
+  </aside>
+
+  <main class="stage" id="stage">
+    <!-- VIEW 1: APPLE TV CINEMA DISCOVER -->
+    <section class="view active" id="view-discover" aria-labelledby="discover-heading">
+      <h1 id="discover-heading" class="sr-only" tabindex="-1">影院首页</h1>
+
+      <!-- TMDB Setup Banner (hidden when configured) -->
+      <div class="setup-wrap" id="tmdb-setup-banner" hidden>
+        <div class="glass-banner">
+          <div>
+            <div class="glass-banner-title">填入 TMDB API Key，解锁 Apple TV 级 4K 影院海报墙与官方透明片名 Logo</div>
+            <p class="glass-banner-sub">浏览影院页面无需启动 Prowlarr 或 qBittorrent；现在也可直接按 / 搜索蓝光资源。</p>
+          </div>
+          <button type="button" class="btn btn-primary" id="banner-open-settings">配置 TMDB Key</button>
+        </div>
+      </div>
+
+      <!-- Full-Bleed Apple TV Hero -->
+      <div class="cinema-hero" id="hero-billboard" hidden>
+        <div class="cinema-hero-bg" id="hero-bg"></div>
+        <div class="cinema-hero-scrim"></div>
+        <div class="cinema-hero-inner">
+          <div class="hero-eyebrow" id="hero-eyebrow">FEATURED IN 4K</div>
+          <div class="hero-logo-slot" id="hero-logo-slot"></div>
+          <div class="hero-meta-line" id="hero-meta"></div>
+          <p class="hero-overview" id="hero-overview"></p>
+          <div class="hero-actions">
+            <button type="button" class="btn btn-primary" id="hero-find-btn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"></path></svg>
+              <span>搜 4K 蓝光</span>
+            </button>
+            <button type="button" class="btn btn-glass" id="hero-detail-btn">详情与剧照</button>
+          </div>
+        </div>
+        <div class="hero-dots" id="hero-dots" aria-label="切换推荐影片"></div>
+      </div>
+
+      <!-- Active Brand / Search Results Section -->
+      <div class="shelf-container" id="brand-result-section" hidden>
+        <div class="section-head">
+          <h2 id="brand-result-heading">厂牌精选</h2>
+          <div class="section-actions">
+            <button type="button" class="btn btn-ghost btn-sm" id="switch-to-direct-search" hidden>改用 Prowlarr 直搜种子 →</button>
+            <button type="button" class="btn btn-glass btn-sm" id="clear-brand-section">返回全部推荐</button>
+          </div>
+        </div>
+        <div class="landscape-grid" id="brand-result-grid"></div>
+      </div>
+
+      <!-- Cinema Shelves (first 16:9 shelf gracefully overlaps Hero fade) -->
+      <div id="discover-shelves" class="shelves-stack"></div>
+    </section>
+
+    <!-- VIEW 2: DIRECT BLU-RAY SEARCH -->
+    <section class="view" id="view-search" aria-labelledby="search-heading" hidden>
+      <div class="page-shell">
+        <div class="page-header">
+          <div>
+            <div class="eyebrow">PROWLARR AGGREGATOR · LG OLED C5</div>
+            <h1 id="search-heading" class="page-title" tabindex="-1">蓝光片源直搜</h1>
+          </div>
+          <div class="filter-group" id="search-cat-group">
+            <button type="button" class="chip active" data-cat="all">全部</button>
+            <button type="button" class="chip" data-cat="movie">电影</button>
+            <button type="button" class="chip" data-cat="tv">整季剧集</button>
+          </div>
+        </div>
+
+        <form class="search-panel glass-plate" id="direct-search-form">
+          <div class="search-row">
+            <input
+              type="search"
+              id="direct-search-input"
+              class="field-input"
+              placeholder="输入英文原名、年份或规格（例：Dune Part Two 2160p、Interstellar Remux、Severance S01）"
+            />
+            <button type="submit" class="btn btn-primary" id="direct-search-submit">搜索蓝光</button>
+          </div>
+          <div class="search-subbar">
+            <label class="toggle-inline">
+              <input type="checkbox" id="filter-c5-only" />
+              <span>仅看 LG C5 推荐（过滤纯 DTS）</span>
+            </label>
+            <label class="toggle-inline">
+              <input type="checkbox" id="filter-4k-only" />
+              <span>仅看 4K / 2160p</span>
+            </label>
+            <span class="subbar-hint" id="direct-search-meta">首次搜索将自动冷启 Prowlarr（约 2 秒）</span>
+          </div>
+        </form>
+
+        <div id="direct-search-results" class="release-list"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: DOWNLOAD QUEUE -->
+    <section class="view" id="view-downloads" aria-labelledby="downloads-heading" hidden>
+      <div class="page-shell">
+        <div class="page-header">
+          <div>
+            <div class="eyebrow">QBITTORRENT · DIRECT TO MEDIA LIBRARY</div>
+            <h1 id="downloads-heading" class="page-title" tabindex="-1">下载队列</h1>
+          </div>
+          <div class="header-btns">
+            <button type="button" class="btn btn-glass btn-sm" id="dl-refresh-btn">刷新</button>
+            <button type="button" class="btn btn-glass btn-sm" id="dl-pause-all-btn">全部暂停</button>
+            <button type="button" class="btn btn-primary btn-sm" id="dl-resume-all-btn">全部继续</button>
+          </div>
+        </div>
+
+        <div class="stats-strip">
+          <div class="stat-card glass-plate">
+            <div class="stat-label">实时下行</div>
+            <div class="stat-value" id="stat-down">0 B/s</div>
+          </div>
+          <div class="stat-card glass-plate">
+            <div class="stat-label">实时上行（防 PCDN 上限 <span id="stat-up-cap">500</span> KB/s）</div>
+            <div class="stat-value" id="stat-up">0 B/s</div>
+          </div>
+          <div class="stat-card glass-plate">
+            <div class="stat-label">队列状态</div>
+            <div class="stat-value" id="stat-count">深度休眠</div>
+          </div>
+        </div>
+
+        <div id="downloads-list" class="queue-list"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: ENGINES & SLEEP GOVERNANCE -->
+    <section class="view" id="view-engines" aria-labelledby="engines-heading" hidden>
+      <div class="page-shell">
+        <div class="page-header">
+          <div>
+            <div class="eyebrow">WIN32 JOB OBJECT · AUTO IDLE SLEEP</div>
+            <h1 id="engines-heading" class="page-title" tabindex="-1">引擎与休眠治理</h1>
+          </div>
+          <div class="header-btns">
+            <button type="button" class="btn btn-glass btn-sm" id="eng-stop-all">全部休眠</button>
+            <button type="button" class="btn btn-primary btn-sm" id="eng-start-all">全部唤醒</button>
+          </div>
+        </div>
+
+        <div id="warnings-box" class="warnings-stack" hidden></div>
+        <div class="engine-grid" id="engine-cards"></div>
+
+        <div class="glass-plate log-panel">
+          <div class="log-head">
+            <div class="log-tabs">
+              <button type="button" class="chip active" data-log="prowlarr">Prowlarr 日志</button>
+              <button type="button" class="chip" data-log="qbittorrent">qBittorrent 日志</button>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" id="refresh-logs-btn">刷新日志</button>
+          </div>
+          <pre class="log-viewer" id="log-viewer">引擎休眠待机中，暂无输出日志。</pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- SPOTLIGHT FLOATING SEARCH DIALOG -->
+  <dialog class="spotlight-dialog" id="spotlight-dialog" closedby="any" aria-label="快速搜索">
+    <div class="spotlight-shell">
+      <form class="spotlight-form" id="spotlight-form">
+        <svg class="sp-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path>
+        </svg>
+        <input
+          type="search"
+          id="spotlight-input"
+          placeholder="搜索片名、导演、演员，或直接输入 HBO / Apple TV / A24 / Disney..."
+          autocomplete="off"
+        />
+        <button type="button" class="btn btn-ghost btn-sm" id="spotlight-direct-btn">直搜种子</button>
+      </form>
+      <div class="spotlight-body" id="spotlight-results">
+        <div class="spotlight-hints">
+          <span class="hint-label">快捷厂牌：</span>
+          <button type="button" class="chip" data-sp-brand="apple">Apple TV+</button>
+          <button type="button" class="chip" data-sp-brand="hbo">HBO</button>
+          <button type="button" class="chip" data-sp-brand="a24">A24</button>
+          <button type="button" class="chip" data-sp-brand="disney">Disney</button>
+          <button type="button" class="chip" data-sp-brand="netflix">Netflix</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- CINEMA TITLE / PERSON DETAIL DIALOG -->
+  <dialog class="cinema-dialog" id="detail-dialog" closedby="any" aria-labelledby="detail-title">
+    <div class="dialog-shell" id="detail-shell">
+      <button type="button" class="dialog-close" id="detail-close-btn" aria-label="关闭详情">✕</button>
+      <div id="detail-body"></div>
+    </div>
+  </dialog>
+
+  <!-- SETTINGS DIALOG -->
+  <dialog class="settings-dialog" id="settings-dialog" closedby="any" aria-labelledby="settings-title">
+    <form class="settings-shell" id="settings-form">
+      <div class="settings-head">
+        <div>
+          <div class="eyebrow">LIGHTING-ARRS SETTINGS</div>
+          <h2 id="settings-title">控制台与引擎设置</h2>
+        </div>
+        <button type="button" class="dialog-close static" id="settings-close-btn" aria-label="关闭设置">✕</button>
+      </div>
+
+      <div class="settings-grid">
+        <label class="field">
+          <span class="field-label">TMDB API Key（支持 v3 Key 或 v4 Bearer Token）</span>
+          <input type="password" id="set-tmdb-key" class="field-input" placeholder="留空保持当前 Key；输入新 Key 覆盖" autocomplete="off" />
+          <span class="field-hint" id="set-tmdb-status">未配置</span>
+        </label>
+
+        <div class="field-row-2">
+          <label class="field">
+            <span class="field-label">电影直落目录（qB movies 分类）</span>
+            <input type="text" id="set-movies-dir" class="field-input" placeholder="D:\电影" />
+          </label>
+          <label class="field">
+            <span class="field-label">剧集直落目录（qB tv 分类）</span>
+            <input type="text" id="set-tv-dir" class="field-input" placeholder="D:\电视剧" />
+          </label>
+        </div>
+
+        <div class="field-row-2">
+          <label class="field">
+            <span class="field-label">引擎目录（含 apps\prowlarr 与 qbittorrent）</span>
+            <input type="text" id="set-install-dir" class="field-input" placeholder="D:\MediaStack" />
+          </label>
+          <label class="field">
+            <span class="field-label">闲置自动休眠（分钟，0 表示不休眠）</span>
+            <input type="number" id="set-idle-mins" class="field-input" min="0" max="240" value="15" />
+          </label>
+        </div>
+
+        <div class="settings-switch-row">
+          <div>
+            <div class="field-label">Windows 开机静默自启</div>
+            <div class="field-hint">常驻约 2–5 MB 托盘与本地服务，后台引擎保持 0 MB 休眠</div>
+          </div>
+          <input type="checkbox" id="set-autostart" class="switch-input" />
+        </div>
+      </div>
+
+      <div class="settings-foot">
+        <button type="button" class="btn btn-ghost btn-sm" id="settings-cancel-btn">取消</button>
+        <button type="submit" class="btn btn-primary btn-sm" id="settings-save-btn">保存并生效</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast-rack" id="toast-rack" role="status" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

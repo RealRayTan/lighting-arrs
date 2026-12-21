@@ -1,0 +1,694 @@
+//! Lightweight TMDB v3/v4 proxy with official Clearlogo enrichment,
+//! multi-backdrop rotation, platform/studio discovery, and in-memory TTL cache.
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use futures_util::future::join_all;
+use serde::{Deserialize, Serialize};
+use tokio::sync::RwLock;
+
+const TMDB_BASE: &str = "https://api.themoviedb.org/3";
+const CACHE_TTL: Duration = Duration::from_secs(20 * 60);
+
+struct CacheEntry {
+    expires: Instant,
+    payload: serde_json::Value,
+}
+
+pub struct TmdbClient {
+    http: reqwest::Client,
+    cache: RwLock<HashMap<String, CacheEntry>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaCard {
+    pub id: u64,
+    pub kind: String, // "movie" | "tv" | "person"
+    pub title: String,
+    pub original_title: String,
+    pub year: String,
+    pub rating: f64,
+    pub overview: String,
+    pub poster_path: Option<String>,
+    pub backdrop_path: Option<String>,
+    pub logo_path: Option<String>,
+    pub extra_backdrops: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HomeDiscoverPayload {
+    pub configured: bool,
+    pub hero: Vec<MediaCard>,
+    pub featured_landscape: Vec<MediaCard>,
+    pub trending: Vec<MediaCard>,
+    pub movies: Vec<MediaCard>,
+    pub tv: Vec<MediaCard>,
+    pub top_rated: Vec<MediaCard>,
+}
+
+impl TmdbClient {
+    pub fn new() -> Self {
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(12))
+            .user_agent("LightingArrs/1.0")
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
+        Self {
+            http,
+            cache: RwLock::new(HashMap::new()),
+        }
+    }
+
+    pub async fn clear_cache(&self) {
+        self.cache.write().await.clear();
+    }
+
+    async fn get_json(
+        &self,
+        api_key: &str,
+        path: &str,
+        params: &[(&str, &str)],
+    ) -> Result<serde_json::Value, String> {
+        let cache_key = format!(
+            "{path}?{}",
+            params
+                .iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect::<Vec<_>>()
+                .join("&")
+        );
+
+        {
+            let guard = self.cache.read().await;
+            if let Some(entry) = guard.get(&cache_key) {
+                if Instant::now() < entry.expires {
+                    return Ok(entry.payload.clone());
+                }
+            }
+        }
+
+        let url = format!("{TMDB_BASE}{path}");
+        let trimmed = api_key.trim();
+        let is_v4_jwt = trimmed.starts_with("eyJ") && trimmed.len() > 60;
+
+        let mut req = self.http.get(&url);
+        let mut query: Vec<(String, String)> = params
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+
+        if is_v4_jwt {
+            req = req.bearer_auth(trimmed);
+        } else {
+            query.push(("api_key".to_string(), trimmed.to_string()));
+        }
+
+        let resp = req
+            .query(&query)
+            .send()
+            .await
+            .map_err(|e| format!("无法连接 TMDB（请检查代理分流）: {e}"))?;
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            return Err(if status.as_u16() == 401 {
+                "TMDB API Key 无效或已过期，请在设置中核对。".to_string()
+            } else {
+                format!("TMDB 返回 HTTP {status}")
+            });
+        }
+
+        let json: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("解析 TMDB 响应失败: {e}"))?;
+
+        {
+            let mut guard = self.cache.write().await;
+            if guard.len() > 300 {
+                let now = Instant::now();
+                guard.retain(|_, v| now < v.expires);
+            }
+            guard.insert(
+                cache_key,
+                CacheEntry {
+                    expires: Instant::now() + CACHE_TTL,
+                    payload: json.clone(),
+                },
+            );
+        }
+
+        Ok(json)
+    }
+
+    /// Fetches transparent official title logo (`clearlogo`) + textless alternate backdrops.
+    async fn fetch_artwork(&self, api_key: &str, kind: &str, id: u64) -> (Option<String>, Vec<String>) {
+        let normalized = if kind == "tv" { "tv" } else { "movie" };
+        let path = format!("/{normalized}/{id}/images");
+        let Ok(val) = self
+            .get_json(api_key, &path, &[("include_image_language", "zh,en,null")])
+            .await
+        else {
+            return (None, Vec::new());
+        };
+        (pick_best_logo(&val), pick_extra_backdrops(&val))
+    }
+
+    async fn enrich_cards_artwork(&self, api_key: &str, cards: &mut [MediaCard], limit: usize) {
+        let count = cards.len().min(limit);
+        let futs = (0..count).map(|i| {
+            let kind = cards[i].kind.clone();
+            let id = cards[i].id;
+            async move { (i, self.fetch_artwork(api_key, &kind, id).await) }
+        });
+        for (idx, (logo, backdrops)) in join_all(futs).await {
+            cards[idx].logo_path = logo;
+            cards[idx].extra_backdrops = backdrops;
+        }
+    }
+
+    pub async fn fetch_home(&self, api_key: &str) -> Result<HomeDiscoverPayload, String> {
+        let (tr_res, mov_res, tv_res, top_res) = tokio::join!(
+            self.get_json(api_key, "/trending/all/week", &[("language", "zh-CN")]),
+            self.get_json(api_key, "/movie/popular", &[("language", "zh-CN")]),
+            self.get_json(api_key, "/tv/popular", &[("language", "zh-CN")]),
+            self.get_json(api_key, "/movie/top_rated", &[("language", "zh-CN")]),
+        );
+
+        let mut trending = parse_card_list(&tr_res?, None);
+        let mut movies = parse_card_list(&mov_res.unwrap_or_default(), Some("movie"));
+        let mut tv = parse_card_list(&tv_res.unwrap_or_default(), Some("tv"));
+        let top_rated = parse_card_list(&top_res.unwrap_or_default(), Some("movie"));
+
+        // Hero candidates: items with widescreen backdrop + overview
+        let mut hero: Vec<MediaCard> = trending
+            .iter()
+            .filter(|c| c.backdrop_path.is_some() && !c.overview.is_empty())
+            .take(6)
+            .cloned()
+            .collect();
+
+        // Featured 16:9 landscape row (Apple TV "Up Next / Featured" visual rhythm)
+        let mut featured_landscape: Vec<MediaCard> = trending
+            .iter()
+            .filter(|c| c.backdrop_path.is_some())
+            .skip(1)
+            .take(10)
+            .cloned()
+            .collect();
+
+        // Concurrently fetch official transparent PNG logos + alternate backdrops
+        tokio::join!(
+            self.enrich_cards_artwork(api_key, &mut hero, 6),
+            self.enrich_cards_artwork(api_key, &mut featured_landscape, 10),
+            self.enrich_cards_artwork(api_key, &mut movies, 8),
+            self.enrich_cards_artwork(api_key, &mut tv, 8),
+        );
+
+        // Propagate enriched logos back to trending list where IDs match
+        let logo_map: HashMap<(String, u64), (Option<String>, Vec<String>)> = hero
+            .iter()
+            .chain(featured_landscape.iter())
+            .map(|c| {
+                (
+                    (c.kind.clone(), c.id),
+                    (c.logo_path.clone(), c.extra_backdrops.clone()),
+                )
+            })
+            .collect();
+        for c in &mut trending {
+            if let Some((logo, bgs)) = logo_map.get(&(c.kind.clone(), c.id)) {
+                c.logo_path = logo.clone();
+                c.extra_backdrops = bgs.clone();
+            }
+        }
+
+        Ok(HomeDiscoverPayload {
+            configured: true,
+            hero,
+            featured_landscape,
+            trending,
+            movies,
+            tv,
+            top_rated,
+        })
+    }
+
+    /// Discovers titles by curated studio / streaming brand (Apple TV+, HBO, A24, Netflix, Disney+).
+    pub async fn fetch_brand(&self, api_key: &str, brand: &str) -> Result<Vec<MediaCard>, String> {
+        let (path, forced_kind, extra_params): (&str, &str, Vec<(&str, &str)>) = match brand {
+            "apple" => (
+                "/discover/tv",
+                "tv",
+                vec![("with_networks", "2552"), ("sort_by", "popularity.desc")],
+            ),
+            "hbo" => (
+                "/discover/tv",
+                "tv",
+                vec![("with_networks", "49"), ("sort_by", "popularity.desc")],
+            ),
+            "netflix" => (
+                "/discover/tv",
+                "tv",
+                vec![("with_networks", "213"), ("sort_by", "popularity.desc")],
+            ),
+            "disney" => (
+                "/discover/movie",
+                "movie",
+                vec![("with_companies", "2|3|420"), ("sort_by", "popularity.desc")],
+            ),
+            "a24" => (
+                "/discover/movie",
+                "movie",
+                vec![("with_companies", "41077"), ("sort_by", "vote_count.desc")],
+            ),
+            "scifi" => (
+                "/discover/movie",
+                "movie",
+                vec![
+                    ("with_genres", "878"),
+                    ("vote_count.gte", "1000"),
+                    ("sort_by", "vote_average.desc"),
+                ],
+            ),
+            _ => (
+                "/movie/popular",
+                "movie",
+                vec![("sort_by", "popularity.desc")],
+            ),
+        };
+
+        let mut params = vec![("language", "zh-CN")];
+        params.extend(extra_params);
+        let val = self.get_json(api_key, path, &params).await?;
+        let mut cards = parse_card_list(&val, Some(forced_kind));
+        self.enrich_cards_artwork(api_key, &mut cards, 10).await;
+        Ok(cards)
+    }
+
+    pub async fn search_multi(
+        &self,
+        api_key: &str,
+        query: &str,
+    ) -> Result<Vec<MediaCard>, String> {
+        let trimmed = query.trim();
+        if trimmed.is_empty() {
+            return Ok(Vec::new());
+        }
+        // Smart brand keyword shortcut (inspired by "HBO & Disney" smart query)
+        let lower = trimmed.to_ascii_lowercase();
+        let brand_alias = match lower.as_str() {
+            "apple" | "apple tv" | "apple tv+" | "appletv" => Some("apple"),
+            "hbo" | "hbo max" | "max" => Some("hbo"),
+            "a24" => Some("a24"),
+            "netflix" | "网飞" => Some("netflix"),
+            "disney" | "disney+" | "迪士尼" | "皮克斯" => Some("disney"),
+            _ => None,
+        };
+        if let Some(b) = brand_alias {
+            return self.fetch_brand(api_key, b).await;
+        }
+
+        let val = self
+            .get_json(
+                api_key,
+                "/search/multi",
+                &[
+                    ("query", trimmed),
+                    ("language", "zh-CN"),
+                    ("include_adult", "false"),
+                ],
+            )
+            .await?;
+        Ok(parse_card_list(&val, None))
+    }
+
+    pub async fn fetch_title_detail(
+        &self,
+        api_key: &str,
+        kind: &str,
+        id: u64,
+    ) -> Result<serde_json::Value, String> {
+        let normalized = match kind {
+            "tv" => "tv",
+            _ => "movie",
+        };
+        let path = format!("/{normalized}/{id}");
+        let val = self
+            .get_json(
+                api_key,
+                &path,
+                &[
+                    ("language", "zh-CN"),
+                    ("append_to_response", "credits,videos,external_ids,images"),
+                    ("include_image_language", "zh,en,null"),
+                ],
+            )
+            .await?;
+
+        let title = val
+            .get("title")
+            .or_else(|| val.get("name"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let original_title = val
+            .get("original_title")
+            .or_else(|| val.get("original_name"))
+            .and_then(|v| v.as_str())
+            .unwrap_or(&title)
+            .to_string();
+        let date = val
+            .get("release_date")
+            .or_else(|| val.get("first_air_date"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let year = date.chars().take(4).collect::<String>();
+
+        let genres: Vec<String> = val
+            .get("genres")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|g| g.get("name").and_then(|n| n.as_str()).map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let runtime = val
+            .get("runtime")
+            .and_then(|v| v.as_u64())
+            .or_else(|| {
+                val.get("episode_run_time")
+                    .and_then(|v| v.as_array())
+                    .and_then(|a| a.first())
+                    .and_then(|v| v.as_u64())
+            });
+
+        let director = val
+            .get("credits")
+            .and_then(|c| c.get("crew"))
+            .and_then(|a| a.as_array())
+            .and_then(|crew| {
+                crew.iter().find(|p| {
+                    p.get("job")
+                        .and_then(|j| j.as_str())
+                        .map(|j| j == "Director")
+                        .unwrap_or(false)
+                })
+            })
+            .map(|p| {
+                serde_json::json!({
+                    "id": p.get("id").and_then(|v| v.as_u64()).unwrap_or(0),
+                    "name": p.get("name").and_then(|v| v.as_str()).unwrap_or(""),
+                    "profilePath": p.get("profile_path").and_then(|v| v.as_str()),
+                })
+            });
+
+        let cast: Vec<serde_json::Value> = val
+            .get("credits")
+            .and_then(|c| c.get("cast"))
+            .and_then(|a| a.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .take(10)
+                    .map(|p| {
+                        serde_json::json!({
+                            "id": p.get("id").and_then(|v| v.as_u64()).unwrap_or(0),
+                            "name": p.get("name").and_then(|v| v.as_str()).unwrap_or(""),
+                            "character": p.get("character").and_then(|v| v.as_str()).unwrap_or(""),
+                            "profilePath": p.get("profile_path").and_then(|v| v.as_str()),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let seasons: Vec<serde_json::Value> = val
+            .get("seasons")
+            .and_then(|s| s.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter(|s| s.get("season_number").and_then(|v| v.as_i64()).unwrap_or(0) > 0)
+                    .map(|s| {
+                        serde_json::json!({
+                            "seasonNumber": s.get("season_number").and_then(|v| v.as_u64()).unwrap_or(1),
+                            "name": s.get("name").and_then(|v| v.as_str()).unwrap_or(""),
+                            "episodeCount": s.get("episode_count").and_then(|v| v.as_u64()).unwrap_or(0),
+                            "airDate": s.get("air_date").and_then(|v| v.as_str()).unwrap_or(""),
+                            "posterPath": s.get("poster_path").and_then(|v| v.as_str()),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let trailer_key = val
+            .get("videos")
+            .and_then(|v| v.get("results"))
+            .and_then(|a| a.as_array())
+            .and_then(|arr| {
+                arr.iter()
+                    .find(|v| {
+                        v.get("site").and_then(|s| s.as_str()) == Some("YouTube")
+                            && v.get("type").and_then(|t| t.as_str()) == Some("Trailer")
+                    })
+                    .or_else(|| {
+                        arr.iter()
+                            .find(|v| v.get("site").and_then(|s| s.as_str()) == Some("YouTube"))
+                    })
+            })
+            .and_then(|v| v.get("key").and_then(|k| k.as_str()))
+            .map(String::from);
+
+        let imdb_id = val
+            .get("external_ids")
+            .and_then(|e| e.get("imdb_id"))
+            .and_then(|v| v.as_str())
+            .map(String::from);
+
+        let logo_path = val.get("images").and_then(pick_best_logo);
+        let extra_backdrops = val
+            .get("images")
+            .map(pick_extra_backdrops)
+            .unwrap_or_default();
+
+        Ok(serde_json::json!({
+            "id": id,
+            "kind": normalized,
+            "title": title,
+            "originalTitle": original_title,
+            "year": year,
+            "rating": val.get("vote_average").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            "voteCount": val.get("vote_count").and_then(|v| v.as_u64()).unwrap_or(0),
+            "overview": val.get("overview").and_then(|v| v.as_str()).unwrap_or(""),
+            "tagline": val.get("tagline").and_then(|v| v.as_str()).unwrap_or(""),
+            "posterPath": val.get("poster_path").and_then(|v| v.as_str()),
+            "backdropPath": val.get("backdrop_path").and_then(|v| v.as_str()),
+            "logoPath": logo_path,
+            "extraBackdrops": extra_backdrops,
+            "runtime": runtime,
+            "genres": genres,
+            "director": director,
+            "cast": cast,
+            "seasons": seasons,
+            "trailerKey": trailer_key,
+            "imdbId": imdb_id,
+        }))
+    }
+
+    pub async fn fetch_person_detail(
+        &self,
+        api_key: &str,
+        id: u64,
+    ) -> Result<serde_json::Value, String> {
+        let path = format!("/person/{id}");
+        let val = self
+            .get_json(
+                api_key,
+                &path,
+                &[
+                    ("language", "zh-CN"),
+                    ("append_to_response", "combined_credits"),
+                ],
+            )
+            .await?;
+
+        let mut known_for: Vec<MediaCard> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+
+        for bucket in ["crew", "cast"] {
+            if let Some(arr) = val
+                .get("combined_credits")
+                .and_then(|c| c.get(bucket))
+                .and_then(|a| a.as_array())
+            {
+                let mut sorted: Vec<&serde_json::Value> = arr.iter().collect();
+                sorted.sort_by(|a, b| {
+                    let pa = a.get("popularity").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    let pb = b.get("popularity").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    pb.partial_cmp(&pa).unwrap_or(std::cmp::Ordering::Equal)
+                });
+                for item in sorted {
+                    if let Some(card) = parse_card(item, None) {
+                        if card.kind != "person" && seen.insert((card.kind.clone(), card.id)) {
+                            known_for.push(card);
+                        }
+                    }
+                    if known_for.len() >= 18 {
+                        break;
+                    }
+                }
+            }
+            if known_for.len() >= 18 {
+                break;
+            }
+        }
+
+        Ok(serde_json::json!({
+            "id": id,
+            "name": val.get("name").and_then(|v| v.as_str()).unwrap_or(""),
+            "department": val.get("known_for_department").and_then(|v| v.as_str()).unwrap_or(""),
+            "biography": val.get("biography").and_then(|v| v.as_str()).unwrap_or(""),
+            "birthday": val.get("birthday").and_then(|v| v.as_str()),
+            "placeOfBirth": val.get("place_of_birth").and_then(|v| v.as_str()),
+            "profilePath": val.get("profile_path").and_then(|v| v.as_str()),
+            "knownFor": known_for,
+        }))
+    }
+}
+
+/// Picks the crispest transparent PNG title logo: prefers Chinese (`zh`), then English (`en`),
+/// preferring horizontal aspect ratio (`aspect_ratio >= 1.4`) and highest vote average.
+fn pick_best_logo(images: &serde_json::Value) -> Option<String> {
+    let logos = images.get("logos")?.as_array()?;
+    let mut best: Option<(i32, f64, String)> = None;
+
+    for item in logos {
+        let Some(fp) = item.get("file_path").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if fp.ends_with(".svg") {
+            continue;
+        }
+        let lang = item.get("iso_639_1").and_then(|v| v.as_str()).unwrap_or("");
+        let lang_rank = match lang {
+            "zh" => 30,
+            "en" => 20,
+            "" => 10,
+            _ => 0,
+        };
+        let aspect = item
+            .get("aspect_ratio")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(1.0);
+        let wide_bonus = if (1.4..=6.0).contains(&aspect) { 5 } else { 0 };
+        let votes = item
+            .get("vote_average")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
+        let total_rank = lang_rank + wide_bonus;
+
+        let replace = match &best {
+            None => true,
+            Some((br, bv, _)) => total_rank > *br || (total_rank == *br && votes > *bv),
+        };
+        if replace {
+            best = Some((total_rank, votes, fp.to_string()));
+        }
+    }
+
+    best.map(|(_, _, fp)| fp)
+}
+
+/// Picks up to 5 clean textless widescreen backdrops for subtle artwork variety.
+fn pick_extra_backdrops(images: &serde_json::Value) -> Vec<String> {
+    let Some(bgs) = images.get("backdrops").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    bgs.iter()
+        .filter(|b| b.get("iso_639_1").map(|v| v.is_null()).unwrap_or(true))
+        .filter_map(|b| b.get("file_path").and_then(|v| v.as_str()).map(String::from))
+        .take(5)
+        .collect()
+}
+
+fn parse_card_list(val: &serde_json::Value, forced_kind: Option<&str>) -> Vec<MediaCard> {
+    val.get("results")
+        .and_then(|r| r.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| parse_card(item, forced_kind))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn parse_card(item: &serde_json::Value, forced_kind: Option<&str>) -> Option<MediaCard> {
+    let id = item.get("id")?.as_u64()?;
+    let kind = forced_kind
+        .map(String::from)
+        .or_else(|| {
+            item.get("media_type")
+                .and_then(|v| v.as_str())
+                .map(String::from)
+        })
+        .unwrap_or_else(|| {
+            if item.get("first_air_date").is_some() {
+                "tv".to_string()
+            } else {
+                "movie".to_string()
+            }
+        });
+
+    let title = item
+        .get("title")
+        .or_else(|| item.get("name"))
+        .and_then(|v| v.as_str())?
+        .to_string();
+    let original_title = item
+        .get("original_title")
+        .or_else(|| item.get("original_name"))
+        .and_then(|v| v.as_str())
+        .unwrap_or(&title)
+        .to_string();
+    let date = item
+        .get("release_date")
+        .or_else(|| item.get("first_air_date"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let year = date.chars().take(4).collect::<String>();
+    let poster_path = item
+        .get("poster_path")
+        .or_else(|| item.get("profile_path"))
+        .and_then(|v| v.as_str())
+        .map(String::from);
+    let backdrop_path = item
+        .get("backdrop_path")
+        .and_then(|v| v.as_str())
+        .map(String::from);
+
+    Some(MediaCard {
+        id,
+        kind,
+        title,
+        original_title,
+        year,
+        rating: item
+            .get("vote_average")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0),
+        overview: item
+            .get("overview")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        poster_path,
+        backdrop_path,
+        logo_path: None,
+        extra_backdrops: Vec::new(),
+    })
+}

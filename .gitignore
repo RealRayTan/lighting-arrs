@@ -1,4 +1,4 @@
-# Runtime binaries & downloaded portable packages (fetched at install time)
+# Runtime binaries & downloaded portable packages
 apps/
 downloads/
 *.zip
@@ -8,7 +8,11 @@ downloads/
 
 # Local user configs, databases, API keys, tokens & logs (NEVER commit!)
 config/
+lighting-arrs.json
 mediastack.json
+pointer.json
+.env
+.env.*
 *.local.*
 *.db
 *.db-wal
@@ -24,3 +28,6 @@ desktop.ini
 .vscode/
 .idea/
 *.tmp
+
+# Rust build artifacts
+target/
