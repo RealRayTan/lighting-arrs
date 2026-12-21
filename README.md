@@ -2,7 +2,7 @@
 
 **给 Windows 影音党准备的「私人 Apple TV 影院 + 一键 4K 蓝光原盘下载器」**
 
-[![Release: v1.0.0](https://img.shields.io/badge/Release-v1.0.0-ffffff?style=flat-square)](https://github.com/RealRayTan/mediastack-win/releases)
+[![Release: v1.0.0](https://img.shields.io/badge/Release-v1.0.0-ffffff?style=flat-square)](https://github.com/RealRayTan/lighting-arrs/releases)
 [![Binary: ~4.3 MB](https://img.shields.io/badge/Single%20EXE-~4.3%20MB-30d158?style=flat-square)](#实测性能与体积)
 [![Platform: Windows 10/11](https://img.shields.io/badge/Windows-10%2F11%20x64-0078D6?style=flat-square)](#怎么上手使用)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](./LICENSE)
