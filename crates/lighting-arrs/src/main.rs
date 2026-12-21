@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use lighting_arrs_core::{
     discover_install_dir, has_minimized_flag, is_autostart_enabled, parse_cli_install_dir,
-    save_install_dir_pointer, set_autostart_enabled, LightingConfig, LogLine, ServiceId,
-    ServiceStatus, SingleInstance, SingleInstanceResult, Supervisor, SupervisorSink,
+    save_install_dir_pointer, set_autostart_enabled, BootstrapManager, LightingConfig, LogLine,
+    ServiceId, ServiceStatus, SingleInstance, SingleInstanceResult, Supervisor, SupervisorSink,
 };
 use tokio::sync::{Notify, RwLock};
 use tracing::{error, info, warn};
@@ -130,7 +130,8 @@ async fn main() {
     let state = Arc::new(AppState {
         supervisor: supervisor.clone(),
         tmdb: Arc::new(TmdbClient::new()),
-        tray: tray.clone(),
+        bootstrap: Arc::new(BootstrapManager::new()),
+        tray: Some(tray.clone()),
         last_prowlarr_use: RwLock::new(None),
         last_qb_busy: RwLock::new(None),
     });

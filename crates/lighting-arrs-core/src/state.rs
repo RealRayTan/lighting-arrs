@@ -104,6 +104,11 @@ pub struct ServiceStatus {
 pub struct StackSnapshot {
     pub install_dir: Option<String>,
     pub install_dir_valid: bool,
+    pub prowlarr_installed: bool,
+    pub qb_installed: bool,
+    pub qb_ini_ready: bool,
+    pub qb_bound_nic: Option<String>,
+    pub recommended_nic: Option<String>,
     pub config_version: Option<String>,
     pub autostart_enabled: bool,
     pub media_server_name: String,
@@ -114,6 +119,7 @@ pub struct StackSnapshot {
     pub has_tmdb_key: bool,
     pub movies_dir: String,
     pub tv_dir: String,
+    #[serde(rename = "uploadLimitKB")]
     pub upload_limit_kb: u32,
     pub warnings: Vec<String>,
     pub services: Vec<ServiceStatus>,
@@ -344,6 +350,20 @@ impl LightingConfig {
 
     pub fn is_valid_install_layout(&self) -> bool {
         self.install_dir.is_dir() && self.apps_dir().is_dir()
+    }
+
+    pub fn is_prowlarr_installed(&self) -> bool {
+        self.apps_dir()
+            .join("prowlarr")
+            .join("Prowlarr.Console.exe")
+            .is_file()
+    }
+
+    pub fn is_qb_installed(&self) -> bool {
+        self.apps_dir()
+            .join("qbittorrent")
+            .join("qbittorrent.exe")
+            .is_file()
     }
 }
 

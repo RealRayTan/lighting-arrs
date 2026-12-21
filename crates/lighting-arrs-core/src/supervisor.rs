@@ -1,18 +1,18 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures_util::future::join_all;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::net::TcpStream;
-use tokio::sync::{mpsc, Notify, RwLock};
+use tokio::sync::{broadcast, mpsc, Notify, RwLock};
 use tracing::{info, warn};
 
 use crate::api_keys::read_servarr_api_key;
 use crate::download_engine::qbittorrent::apply_posix_disk_io_fix;
 use crate::download_engine::{create_download_engine, ServiceLaunchSpec};
+use crate::net_tuner::audit_network_state;
 use crate::state::{LightingConfig, LogLine, LogStream, ServiceId, ServiceState, ServiceStatus};
 
 const LOG_RING_CAPACITY: usize = 1000;
@@ -135,6 +135,7 @@ struct ServiceRuntime {
     started_at: Option<Instant>,
     restarts: u32,
     generation: u64,
+    sleep_pending: bool,
     crash_tracker: CrashTracker,
     logs: RingBuffer,
     zero_notify: Arc<Notify>,
@@ -152,6 +153,7 @@ impl ServiceRuntime {
             started_at: None,
             restarts: 0,
             generation: 0,
+            sleep_pending: false,
             crash_tracker: CrashTracker::default(),
             logs: RingBuffer::new(LOG_RING_CAPACITY),
             zero_notify: Arc::new(Notify::new()),
@@ -168,8 +170,7 @@ pub struct Supervisor {
     services: RwLock<HashMap<ServiceId, ServiceRuntime>>,
     http: reqwest::Client,
     sink: Arc<dyn SupervisorSink>,
-    ui_subscribed: Arc<AtomicBool>,
-    log_tx: mpsc::UnboundedSender<LogLine>,
+    log_tx: broadcast::Sender<LogLine>,
     #[cfg(windows)]
     iocp: Arc<win_job::IocpHandle>,
     #[cfg(windows)]
@@ -187,8 +188,7 @@ impl Supervisor {
             .build()
             .map_err(|e| format!("Failed to build HTTP client: {e}"))?;
 
-        let ui_subscribed = Arc::new(AtomicBool::new(false));
-        let (log_tx, log_rx) = mpsc::unbounded_channel::<LogLine>();
+        let (log_tx, _) = broadcast::channel::<LogLine>(256);
 
         #[cfg(windows)]
         let iocp = Arc::new(win_job::IocpHandle::new()?);
@@ -207,20 +207,12 @@ impl Supervisor {
             config: RwLock::new(initial_config),
             services: RwLock::new(map),
             http,
-            sink: sink.clone(),
-            ui_subscribed: ui_subscribed.clone(),
+            sink,
             log_tx,
             #[cfg(windows)]
             iocp: iocp.clone(),
             #[cfg(windows)]
             spawn_mutex: Arc::new(StdMutex::new(())),
-        });
-
-        // Batched log emitter (100 ms flush, zero IPC emission when WebView is destroyed)
-        let sink_for_logs = sink;
-        let ui_flag_for_logs = ui_subscribed;
-        tokio::spawn(async move {
-            run_log_batcher(log_rx, ui_flag_for_logs, sink_for_logs).await;
         });
 
         // Dedicated 0%-CPU blocking Win32 IOCP listener thread
@@ -253,8 +245,8 @@ impl Supervisor {
         &self.http
     }
 
-    pub fn set_ui_subscribed(&self, subscribed: bool) {
-        self.ui_subscribed.store(subscribed, Ordering::Relaxed);
+    pub fn subscribe_logs(&self) -> broadcast::Receiver<LogLine> {
+        self.log_tx.subscribe()
     }
 
     pub async fn get_config(&self) -> Option<LightingConfig> {
@@ -273,12 +265,26 @@ impl Supervisor {
         let mut warnings = Vec::new();
         if !cfg.is_valid_install_layout() {
             warnings.push(format!(
-                "所选目录 {} 下未找到 apps\\ 子目录，请确认路径正确。",
+                "所选目录 {} 下未找到 apps\\ 子目录，可使用一键部署自动初始化。",
                 cfg.install_dir.display()
             ));
         }
         let engine = create_download_engine(cfg.download_engine);
         warnings.extend(engine.preflight_warnings(&cfg));
+
+        let net = audit_network_state(Some(&cfg));
+        if cfg.is_qb_installed()
+            && net.proxy_tun_detected
+            && net.bound_interface.is_none()
+            && net.recommended_interface.is_some()
+        {
+            if let Some(rec) = net.recommended_interface {
+                warnings.push(format!(
+                    "检测到代理虚拟网卡（TUN），但 qBittorrent 尚未绑定物理网卡，建议一键绑定至「{rec}」避免 BT 流量误走代理。"
+                ));
+            }
+        }
+
         warnings
     }
 
@@ -408,8 +414,11 @@ impl Supervisor {
             let mut ids = Vec::new();
             for id in ServiceId::ALL {
                 if let Some(rt) = svcs.get_mut(&id) {
-                    if !matches!(rt.state, ServiceState::Stopped) || has_active_job_procs(rt) {
+                    if !matches!(rt.state, ServiceState::Stopped | ServiceState::Sleeping)
+                        || has_active_job_procs(rt)
+                    {
                         rt.generation = rt.generation.wrapping_add(1);
+                        rt.sleep_pending = false;
                         rt.state = ServiceState::Stopping;
                         ids.push(id);
                     }
@@ -441,7 +450,7 @@ impl Supervisor {
         // Phase 2: Wait up to 5s in parallel for IOCP ACTIVE_PROCESS_ZERO, then TerminateJobObject
         let wait_futs = to_stop.iter().map(|&id| {
             let sup = self.clone();
-            async move { sup.await_exit_or_terminate(id).await }
+            async move { sup.await_exit_or_terminate(id, ServiceState::Stopped).await }
         });
         join_all(wait_futs).await;
         Ok(())
@@ -484,6 +493,7 @@ impl Supervisor {
                 return Ok(());
             }
             rt.generation = rt.generation.wrapping_add(1);
+            rt.sleep_pending = false;
             rt.state = ServiceState::Starting;
             rt.pid = None;
             rt.started_at = None;
@@ -606,16 +616,33 @@ impl Supervisor {
     }
 
     pub async fn stop_service(self: &Arc<Self>, id: ServiceId) -> Result<(), String> {
+        self.stop_or_sleep_service(id, ServiceState::Stopped).await
+    }
+
+    /// Gracefully puts a running service into `ServiceState::Sleeping` (0 MB RAM) after idle threshold.
+    pub async fn sleep_service(self: &Arc<Self>, id: ServiceId) -> Result<(), String> {
+        self.stop_or_sleep_service(id, ServiceState::Sleeping).await
+    }
+
+    async fn stop_or_sleep_service(
+        self: &Arc<Self>,
+        id: ServiceId,
+        final_state: ServiceState,
+    ) -> Result<(), String> {
         let cfg = self.get_config().await;
+        let to_sleep = matches!(final_state, ServiceState::Sleeping);
         let should_stop = {
             let mut svcs = self.services.write().await;
             if let Some(rt) = svcs.get_mut(&id) {
-                let active = !matches!(rt.state, ServiceState::Stopped) || has_active_job_procs(rt);
-                if active {
+                let already_target = rt.state == final_state && !has_active_job_procs(rt);
+                if already_target {
+                    false
+                } else {
                     rt.generation = rt.generation.wrapping_add(1);
+                    rt.sleep_pending = to_sleep;
                     rt.state = ServiceState::Stopping;
+                    true
                 }
-                active
             } else {
                 false
             }
@@ -630,7 +657,7 @@ impl Supervisor {
         if let Some(ref cfg) = cfg {
             let _ = send_graceful_http_shutdown(id, &self.http, cfg).await;
         }
-        self.await_exit_or_terminate(id).await;
+        self.await_exit_or_terminate(id, final_state).await;
         Ok(())
     }
 
@@ -673,7 +700,7 @@ impl Supervisor {
         }
     }
 
-    async fn await_exit_or_terminate(&self, id: ServiceId) {
+    async fn await_exit_or_terminate(&self, id: ServiceId, final_state: ServiceState) {
         let notify = {
             let svcs = self.services.read().await;
             svcs.get(&id).map(|rt| rt.zero_notify.clone())
@@ -698,6 +725,7 @@ impl Supervisor {
         }
 
         // Authoritative kernel check via QueryInformationJobObject; if still active, TerminateJobObject
+        let sleeping = matches!(final_state, ServiceState::Sleeping);
         #[cfg(windows)]
         {
             let mut terminated = false;
@@ -714,7 +742,8 @@ impl Supervisor {
                     rt.root_handle = None;
                     rt.pid = None;
                     rt.started_at = None;
-                    rt.state = ServiceState::Stopped;
+                    rt.sleep_pending = false;
+                    rt.state = final_state.clone();
                     rt.crash_tracker.reset();
                     rt.restarts = 0;
 
@@ -741,12 +770,31 @@ impl Supervisor {
                 )
                 .await;
             } else {
+                let verb = if sleeping {
+                    "已进入自动休眠 (0 MB)"
+                } else {
+                    "已优雅退出"
+                };
                 self.push_internal_log(
                     id,
                     LogStream::Stdout,
-                    format!("[V2] {} 已优雅退出。", id.display_name()),
+                    format!("[V2] {} {verb}。", id.display_name()),
                 )
                 .await;
+            }
+        }
+
+        #[cfg(not(windows))]
+        {
+            let _ = sleeping;
+            let mut svcs = self.services.write().await;
+            if let Some(rt) = svcs.get_mut(&id) {
+                rt.pid = None;
+                rt.started_at = None;
+                rt.sleep_pending = false;
+                rt.state = final_state;
+                rt.crash_tracker.reset();
+                rt.restarts = 0;
             }
         }
 
@@ -855,7 +903,13 @@ impl Supervisor {
                     match rt.state {
                         ServiceState::Stopping | ServiceState::Stopped | ServiceState::Sleeping => {
                             rt.started_at = None;
-                            rt.state = ServiceState::Stopped;
+                            rt.state = if rt.sleep_pending
+                                || matches!(rt.state, ServiceState::Sleeping)
+                            {
+                                ServiceState::Sleeping
+                            } else {
+                                ServiceState::Stopped
+                            };
                         }
                         ServiceState::Starting
                         | ServiceState::Running
@@ -1097,45 +1151,6 @@ pub async fn send_graceful_http_shutdown(
                     .await;
             }
             Ok(())
-        }
-    }
-}
-
-async fn run_log_batcher(
-    mut rx: mpsc::UnboundedReceiver<LogLine>,
-    ui_subscribed: Arc<AtomicBool>,
-    sink: Arc<dyn SupervisorSink>,
-) {
-    let mut batch: Vec<LogLine> = Vec::with_capacity(64);
-    let mut interval = tokio::time::interval(Duration::from_millis(100));
-    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-
-    loop {
-        tokio::select! {
-            maybe = rx.recv() => {
-                match maybe {
-                    Some(line) => {
-                        if ui_subscribed.load(Ordering::Relaxed) {
-                            batch.push(line);
-                            if batch.len() >= 128 {
-                                let out = std::mem::take(&mut batch);
-                                sink.on_log_batch(out);
-                            }
-                        }
-                    }
-                    None => break,
-                }
-            }
-            _ = interval.tick() => {
-                if !batch.is_empty() {
-                    if ui_subscribed.load(Ordering::Relaxed) {
-                        let out = std::mem::take(&mut batch);
-                        sink.on_log_batch(out);
-                    } else {
-                        batch.clear();
-                    }
-                }
-            }
         }
     }
 }
@@ -1657,6 +1672,30 @@ mod tests {
         assert!(statuses
             .iter()
             .all(|s| matches!(s.state, ServiceState::Stopped)));
+    }
+
+    #[tokio::test]
+    async fn sleep_service_transitions_to_sleeping_and_broadcasts_log() {
+        let sup = Supervisor::new(None, Arc::new(NoopSink)).unwrap();
+        let mut rx = sup.subscribe_logs();
+
+        sup.sleep_service(ServiceId::Prowlarr).await.unwrap();
+        let statuses = sup.all_statuses().await;
+        let prowlarr = statuses
+            .iter()
+            .find(|s| s.id == ServiceId::Prowlarr)
+            .unwrap();
+        assert_eq!(prowlarr.state, ServiceState::Sleeping);
+
+        let line = tokio::time::timeout(Duration::from_secs(1), rx.recv())
+            .await
+            .expect("expected log broadcast")
+            .unwrap();
+        assert_eq!(line.service, ServiceId::Prowlarr);
+        assert!(line.line.contains("休眠"));
+
+        sup.clear_logs(ServiceId::Prowlarr).await;
+        assert!(sup.get_logs(ServiceId::Prowlarr, 50).await.is_empty());
     }
 
     #[test]

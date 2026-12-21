@@ -370,6 +370,10 @@ fn summarize_statuses(statuses: &[ServiceStatus]) -> (TrayVisualState, String, S
         .iter()
         .filter(|s| matches!(s.state, ServiceState::Crashed { .. }))
         .count();
+    let sleeping = statuses
+        .iter()
+        .filter(|s| matches!(s.state, ServiceState::Sleeping))
+        .count();
     let active_any = statuses
         .iter()
         .any(|s| !matches!(s.state, ServiceState::Stopped | ServiceState::Sleeping));
@@ -392,11 +396,73 @@ fn summarize_statuses(statuses: &[ServiceStatus]) -> (TrayVisualState, String, S
             format!("LightingArrs: 按需运行 ({running}/{total})"),
             format!("LightingArrs: 按需运行 ({running}/{total})"),
         )
+    } else if sleeping > 0 {
+        (
+            TrayVisualState::Gray,
+            format!("LightingArrs: 自动休眠中 (0/{total})"),
+            "LightingArrs: 自动休眠中 (0 MB · 点击打开控制台)".to_string(),
+        )
     } else {
         (
             TrayVisualState::Gray,
             format!("LightingArrs: 深度休眠待机 (0/{total})"),
             "LightingArrs: 深度休眠待机 (点击打开控制台)".to_string(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lighting_arrs_core::ServiceId;
+
+    fn mock_status(id: ServiceId, state: ServiceState) -> ServiceStatus {
+        ServiceStatus {
+            id,
+            name: id.display_name().to_string(),
+            enabled: true,
+            port: 8088,
+            state,
+            pid: None,
+            uptime_secs: None,
+            restarts: 0,
+            webui_url: "http://127.0.0.1:8088".to_string(),
+        }
+    }
+
+    #[test]
+    fn summarize_statuses_maps_all_tray_visual_states() {
+        let all_running = vec![
+            mock_status(ServiceId::Prowlarr, ServiceState::Running),
+            mock_status(ServiceId::Qbittorrent, ServiceState::Running),
+        ];
+        assert_eq!(summarize_statuses(&all_running).0, TrayVisualState::Green);
+
+        let partial = vec![
+            mock_status(ServiceId::Prowlarr, ServiceState::Running),
+            mock_status(ServiceId::Qbittorrent, ServiceState::Sleeping),
+        ];
+        assert_eq!(summarize_statuses(&partial).0, TrayVisualState::Amber);
+
+        let crashed = vec![
+            mock_status(ServiceId::Prowlarr, ServiceState::Running),
+            mock_status(
+                ServiceId::Qbittorrent,
+                ServiceState::Crashed {
+                    exit_code: Some(1),
+                    restarts: 3,
+                    next_retry_ms: None,
+                },
+            ),
+        ];
+        assert_eq!(summarize_statuses(&crashed).0, TrayVisualState::Red);
+
+        let sleeping = vec![
+            mock_status(ServiceId::Prowlarr, ServiceState::Sleeping),
+            mock_status(ServiceId::Qbittorrent, ServiceState::Stopped),
+        ];
+        let (vis, label, _) = summarize_statuses(&sleeping);
+        assert_eq!(vis, TrayVisualState::Gray);
+        assert!(label.contains("自动休眠中"));
     }
 }

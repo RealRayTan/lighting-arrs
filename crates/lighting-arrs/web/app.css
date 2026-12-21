@@ -1,4 +1,10 @@
-/* LightingArrs — Apple TV Liquid Glass & Cinema Minimalist Design System */
+/* LightingArrs v1.1 — Apple TV Liquid Glass, Fluid Motion & Cinema Minimalist Design System */
+
+@property --beam-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
 
 :root {
   color-scheme: dark;
@@ -10,8 +16,8 @@
   --surface-3: #28282f;
 
   /* Apple TV Liquid Glass Material */
-  --glass-bg: rgb(28 28 32 / 54%);
-  --glass-bg-strong: rgb(22 22 26 / 74%);
+  --glass-bg: rgb(28 28 32 / 56%);
+  --glass-bg-strong: rgb(20 20 24 / 78%);
   --glass-border: rgb(255 255 255 / 15%);
   --glass-highlight: inset 0 1px 0 rgb(255 255 255 / 26%), inset 0 -1px 0 rgb(255 255 255 / 5%);
   --line: rgb(255 255 255 / 9%);
@@ -37,10 +43,11 @@
 
   --dur-fast: 170ms;
   --dur: 300ms;
-  --dur-slow: 520ms;
+  --dur-slow: 560ms;
   --ease-out: cubic-bezier(.22, 1, .36, 1);
   --ease-glide: cubic-bezier(.32, .72, 0, 1);
   --ease-spring: cubic-bezier(.22, 1, .36, 1);
+  --ease-pill: cubic-bezier(.28, 1.08, .36, 1);
 
   --scrollbar-thumb: rgb(255 255 255 / 20%);
   --scrollbar-track: transparent;
@@ -96,6 +103,108 @@ img { display: block; max-width: 100%; }
   overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
 }
 
+/* ==================== L3 Restrained Border Beam (inspired by libraries.dev) ==================== */
+@keyframes beam-spin {
+  to { --beam-angle: 360deg; }
+}
+
+.beam-border {
+  position: relative;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .beam-border::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1.5px;
+    background: conic-gradient(
+      from var(--beam-angle),
+      transparent 0deg,
+      transparent 230deg,
+      rgb(255 255 255 / 55%) 295deg,
+      rgb(130 212 255 / 70%) 325deg,
+      transparent 360deg
+    );
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    pointer-events: none;
+    animation: beam-spin 4.8s linear infinite;
+    z-index: 2;
+  }
+  .beam-border.beam-ok::before {
+    background: conic-gradient(
+      from var(--beam-angle),
+      transparent 0deg,
+      transparent 220deg,
+      rgb(48 209 88 / 68%) 295deg,
+      rgb(255 255 255 / 60%) 330deg,
+      transparent 360deg
+    );
+  }
+  .beam-border.beam-warn::before {
+    background: conic-gradient(
+      from var(--beam-angle),
+      transparent 0deg,
+      transparent 200deg,
+      rgb(255 159 10 / 78%) 290deg,
+      rgb(255 255 255 / 72%) 330deg,
+      transparent 360deg
+    );
+    animation-duration: 2.6s;
+  }
+}
+
+/* ==================== L3 Blur-Up Image Decode Reveal (inspired by img-fx) ==================== */
+.reveal-img {
+  opacity: 0;
+  transition: opacity 380ms var(--ease-out), filter 420ms var(--ease-out), transform var(--dur-slow) var(--ease-out);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .reveal-img {
+    filter: blur(8px);
+    transform: scale(1.035);
+  }
+}
+.reveal-img.is-loaded {
+  opacity: 1;
+  filter: blur(0);
+  transform: scale(1);
+}
+
+/* ==================== L2 Liquid Sliding Active Pill ==================== */
+.sliding-group {
+  position: relative;
+  isolation: isolate;
+}
+.sliding-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: #ffffff;
+  box-shadow: 0 8px 22px -6px rgb(255 255 255 / 35%);
+  transition:
+    transform 340ms var(--ease-pill),
+    width 300ms var(--ease-out),
+    height 300ms var(--ease-out),
+    opacity 180ms var(--ease-out);
+}
+.sliding-pill.is-ready {
+  opacity: 1;
+}
+.chip-pill {
+  border-radius: var(--r-pill);
+}
+.sidebar-pill {
+  border-radius: 12px;
+}
+
 /* ==================== Floating Liquid Glass Chrome ==================== */
 .edge-hotzone {
   position: fixed;
@@ -130,6 +239,7 @@ img { display: block; max-width: 100%; }
   top: 20px; left: 24px;
   z-index: 60;
   padding: 0 16px 0 12px;
+  view-transition-name: chrome-nav-trigger;
 }
 body.sidebar-open .nav-trigger {
   opacity: 0;
@@ -147,6 +257,7 @@ body.sidebar-open .nav-trigger {
   display: flex;
   align-items: center;
   gap: 10px;
+  view-transition-name: chrome-float-cluster;
 }
 .icon-pill { width: 40px; padding: 0; justify-content: center; }
 .icon-pill svg { width: 17px; height: 17px; }
@@ -155,22 +266,31 @@ body.sidebar-open .nav-trigger {
 .dot {
   width: 7px; height: 7px; border-radius: 50%;
   background: var(--text-faint);
+  transition: background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 .dot.ok { background: var(--ok); box-shadow: 0 0 10px rgb(48 209 88 / 65%); }
 .dot.warn { background: var(--warn); box-shadow: 0 0 10px rgb(255 159 10 / 65%); }
 .dot.danger { background: var(--danger); box-shadow: 0 0 10px rgb(255 69 58 / 65%); }
+.dot.sleep { background: rgb(142 182 255 / 85%); box-shadow: 0 0 10px rgb(142 182 255 / 45%); }
 
 /* ==================== Apple TV Collapsible Liquid Glass Sidebar ==================== */
 .sidebar-scrim {
   position: fixed;
   inset: 0;
   z-index: 65;
-  background: rgb(0 0 0 / 34%);
-  backdrop-filter: blur(2px);
+  background: rgb(0 0 0 / 38%);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
   opacity: 0;
-  transition: opacity var(--dur) var(--ease-out);
+  pointer-events: none;
+  visibility: hidden;
+  transition: opacity 280ms var(--ease-out), visibility 280ms var(--ease-out);
 }
-body.sidebar-open .sidebar-scrim { opacity: 1; }
+body.sidebar-pinned .sidebar-scrim {
+  opacity: 1;
+  pointer-events: auto;
+  visibility: visible;
+}
 
 .glass-sidebar {
   position: fixed;
@@ -187,17 +307,27 @@ body.sidebar-open .sidebar-scrim { opacity: 1; }
   display: flex;
   flex-direction: column;
   gap: 6px;
-  overflow-y: auto;
-  transform: translateX(calc(-100% - 28px));
+  transform: translateX(calc(-100% - 28px)) scale(0.98);
   opacity: 0;
   pointer-events: none;
-  transition: transform 340ms var(--ease-glide), opacity 240ms var(--ease-out);
+  transition: transform 360ms var(--ease-glide), opacity 240ms var(--ease-out);
 }
 body.sidebar-open .glass-sidebar {
-  transform: translateX(0);
+  transform: translateX(0) scale(1);
   opacity: 1;
   pointer-events: auto;
 }
+
+.sidebar-scroll-body {
+  position: relative;
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  scrollbar-width: none;
+}
+.sidebar-scroll-body::-webkit-scrollbar { display: none; }
 
 .sidebar-brand {
   display: flex;
@@ -223,14 +353,17 @@ body.sidebar-open .glass-sidebar {
 .sidebar-collapse-btn svg { width: 15px; height: 15px; }
 
 .sidebar-nav, .sidebar-brands, .sidebar-foot {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 .sidebar-foot { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line); }
 
-.sidebar-divider { height: 1px; background: var(--line); margin: 8px 10px; }
+.sidebar-divider { height: 1px; background: var(--line); margin: 6px 10px; position: relative; z-index: 1; }
 .sidebar-section-label {
+  position: relative; z-index: 1;
   padding: 2px 12px 4px;
   font-size: 11px; font-weight: 600;
   letter-spacing: 0.08em;
@@ -239,6 +372,8 @@ body.sidebar-open .glass-sidebar {
 }
 
 .side-item {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 11px;
@@ -248,19 +383,24 @@ body.sidebar-open .glass-sidebar {
   font-size: 13.5px;
   font-weight: 500;
   color: rgb(245 245 247 / 82%);
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-spring), box-shadow var(--dur-fast) var(--ease-out);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-spring);
 }
-.side-item svg { width: 16px; height: 16px; opacity: 0.8; flex-shrink: 0; }
+.side-item svg { width: 16px; height: 16px; opacity: 0.8; flex-shrink: 0; transition: stroke var(--dur-fast) var(--ease-out); }
 .side-item:hover { background: rgb(255 255 255 / 10%); color: #ffffff; }
 .side-item:active { transform: scale(0.97); }
-/* Authentic Apple TV High-Contrast White Active Pill */
+/* Active state text contrasts against the gliding white .sidebar-pill */
 .side-item.active {
-  background: #ffffff;
   color: #09090b;
   font-weight: 600;
+  background: transparent;
+}
+.side-item.active:hover { background: transparent; color: #09090b; }
+.side-item.active svg { opacity: 1; stroke: #09090b; }
+/* Fallback when JS pill isn't ready yet */
+.sidebar-scroll-body:not(.pill-active) .side-item.active {
+  background: #ffffff;
   box-shadow: 0 8px 22px -6px rgb(255 255 255 / 35%);
 }
-.side-item.active svg { opacity: 1; stroke: #09090b; }
 
 .side-kbd {
   margin-left: auto;
@@ -300,7 +440,7 @@ body.sidebar-open .glass-sidebar {
   font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
-  transition: transform var(--dur-fast) var(--ease-spring), background var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
+  transition: transform var(--dur-fast) var(--ease-spring), background var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 .btn:active { transform: scale(0.95); }
 
@@ -309,7 +449,7 @@ body.sidebar-open .glass-sidebar {
   color: #09090b;
   box-shadow: 0 10px 28px -8px rgb(255 255 255 / 38%);
 }
-.btn-primary:hover { background: #ebebef; transform: translateY(-1px); }
+.btn-primary:hover { background: #ebebef; transform: translateY(-1px); box-shadow: 0 14px 34px -8px rgb(255 255 255 / 48%); }
 
 .btn-glass {
   background: rgb(255 255 255 / 14%);
@@ -319,7 +459,7 @@ body.sidebar-open .glass-sidebar {
   -webkit-backdrop-filter: blur(22px) saturate(175%);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 22%);
 }
-.btn-glass:hover { background: rgb(255 255 255 / 22%); }
+.btn-glass:hover { background: rgb(255 255 255 / 22%); transform: translateY(-1px); }
 
 .btn-ghost { height: 34px; padding: 0 14px; color: var(--text-muted); }
 .btn-ghost:hover { color: #ffffff; background: rgb(255 255 255 / 9%); }
@@ -334,16 +474,24 @@ body.sidebar-open .glass-sidebar {
 .btn-sm { height: 34px; padding: 0 15px; font-size: 12.5px; }
 
 .chip {
+  position: relative;
+  z-index: 1;
   height: 32px; padding: 0 14px; border-radius: var(--r-pill);
   font-size: 12.5px; font-weight: 500;
   color: var(--text-muted);
   background: rgb(255 255 255 / 6%);
   border: 1px solid var(--line);
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-spring);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-spring);
 }
 .chip:hover { color: #fff; background: rgb(255 255 255 / 12%); }
 .chip.active { background: #ffffff; color: #09090b; border-color: #ffffff; font-weight: 600; }
 .chip:active { transform: scale(0.95); }
+
+.sliding-group.pill-active .chip.active {
+  background: transparent;
+  border-color: transparent;
+  color: #09090b;
+}
 
 /* ==================== Stage & Non-Discover Views ==================== */
 .stage { padding-bottom: 84px; }
@@ -374,7 +522,7 @@ body.sidebar-open .glass-sidebar {
   margin: 0; font-size: 30px; font-weight: 700;
   letter-spacing: -0.025em; outline: none;
 }
-.header-btns, .filter-group { display: flex; flex-wrap: wrap; gap: 8px; }
+.header-btns, .filter-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 /* Setup Prompt */
 .setup-wrap { padding: 80px 32px 0; max-width: 1360px; margin: 0 auto; }
@@ -387,8 +535,9 @@ body.sidebar-open .glass-sidebar {
 }
 .glass-banner-title { font-size: 15px; font-weight: 600; }
 .glass-banner-sub { margin: 4px 0 0; font-size: 13px; color: var(--text-muted); }
+.banner-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
-/* ==================== FULL-BLEED APPLE TV HERO ==================== */
+/* ==================== FULL-BLEED APPLE TV HERO (Dual-Layer Crossfade + Ken Burns) ==================== */
 .cinema-hero {
   position: relative;
   width: 100%;
@@ -397,19 +546,33 @@ body.sidebar-open .glass-sidebar {
   background: #000;
 }
 
+.cinema-hero-stage {
+  position: absolute;
+  inset: 0;
+  will-change: transform, opacity;
+}
+
 .cinema-hero-bg {
   position: absolute;
   inset: 0;
   background-size: cover;
   background-position: center top;
+  opacity: 0;
+  transform: scale(1.045);
+  transition: opacity 720ms var(--ease-out), transform 7.5s cubic-bezier(.16, .64, .32, 1);
+  will-change: opacity, transform;
+}
+.cinema-hero-bg.is-active {
   opacity: 1;
-  transition: opacity 600ms var(--ease-out);
+  transform: scale(1);
+  z-index: 1;
 }
 
 /* Cinematic multi-stop fade into pure obsidian bottom */
 .cinema-hero-scrim {
   position: absolute;
   inset: 0;
+  z-index: 2;
   background:
     linear-gradient(to top, #000000 0%, rgb(0 0 0 / 88%) 16%, rgb(0 0 0 / 38%) 42%, rgb(0 0 0 / 4%) 72%, rgb(0 0 0 / 22%) 100%),
     linear-gradient(to right, rgb(0 0 0 / 86%) 0%, rgb(0 0 0 / 46%) 36%, rgb(0 0 0 / 8%) 66%, transparent 100%);
@@ -427,6 +590,21 @@ body.sidebar-open .glass-sidebar {
   justify-content: flex-end;
   align-items: flex-start;
   gap: 12px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cinema-hero-inner.is-transitioning .hero-stagger {
+    opacity: 0;
+    transform: translateY(10px);
+    transition: opacity 180ms ease-out, transform 180ms ease-out;
+  }
+  .cinema-hero-inner:not(.is-transitioning) .hero-stagger {
+    opacity: 1;
+    transform: translateY(0);
+    transition:
+      opacity 480ms var(--ease-out) calc(var(--st, 0) * 45ms),
+      transform 520ms var(--ease-out) calc(var(--st, 0) * 45ms);
+  }
 }
 
 .hero-eyebrow {
@@ -499,11 +677,31 @@ body.sidebar-open .glass-sidebar {
   margin-top: 6px;
 }
 
-.hero-dots {
+.hero-controls {
   position: absolute;
   right: 56px;
-  bottom: 146px;
+  bottom: 144px;
   z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.hero-pause-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgb(20 20 24 / 52%);
+  border: 1px solid rgb(255 255 255 / 18%);
+  backdrop-filter: blur(16px);
+  color: rgb(255 255 255 / 80%);
+  transition: background var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-spring), color var(--dur-fast) var(--ease-out);
+}
+.hero-pause-btn:hover { background: rgb(255 255 255 / 20%); color: #fff; transform: scale(1.06); }
+.hero-pause-btn svg { width: 12px; height: 12px; }
+
+.hero-dots {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -515,7 +713,32 @@ body.sidebar-open .glass-sidebar {
 }
 .hero-dot.active { width: 38px; background: #ffffff; }
 
-/* ==================== SHELVES & APPLE TV CARDS ==================== */
+/* ==================== L2 Scroll-Driven Cinema Parallax & Shelf Reveal ==================== */
+@media (prefers-reduced-motion: no-preference) {
+  @supports ((animation-timeline: view()) and (animation-range: entry)) {
+    @keyframes hero-scroll-parallax {
+      from { transform: translateY(0) scale(1); opacity: 1; }
+      to { transform: translateY(84px) scale(1.05); opacity: 0.35; }
+    }
+    .cinema-hero-stage {
+      animation: hero-scroll-parallax linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0px 640px;
+    }
+
+    @keyframes shelf-enter {
+      from { opacity: 0.25; translate: 0 22px; }
+      to { opacity: 1; translate: 0 0; }
+    }
+    .shelf-section:not(:first-child) {
+      animation: shelf-enter linear backwards;
+      animation-timeline: view(block);
+      animation-range: entry 0% entry 34%;
+    }
+  }
+}
+
+/* ==================== SHELVES & APPLE TV 3D PARALLAX CARDS ==================== */
 .shelves-stack {
   position: relative;
   z-index: 5;
@@ -526,7 +749,6 @@ body.sidebar-open .glass-sidebar {
   flex-direction: column;
   gap: 42px;
 }
-/* First 16:9 shelf overlaps Hero bottom gradient seamlessly like Apple TV */
 .shelves-stack.over-hero { margin-top: -112px; }
 
 .shelf-container {
@@ -556,7 +778,7 @@ body.sidebar-open .glass-sidebar {
   display: flex;
   gap: 18px;
   overflow-x: auto;
-  padding: 10px 4px 18px;
+  padding: 12px 6px 20px;
   scroll-snap-type: x proximity;
   scrollbar-width: none;
 }
@@ -587,11 +809,15 @@ body.sidebar-open .glass-sidebar {
 .shelf-nav.prev { left: 10px; }
 .shelf-nav.next { right: 10px; }
 
-/* 16:9 Landscape Cinema Cards (Apple TV Signature) */
 .landscape-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: 20px;
+}
+
+@keyframes card-stagger-in {
+  from { opacity: 0; transform: translateY(14px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 .tv-card {
@@ -604,6 +830,12 @@ body.sidebar-open .glass-sidebar {
   outline: none;
 }
 .landscape-grid .tv-card { flex: unset; width: 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  .stagger-cards .tv-card {
+    animation: card-stagger-in 420ms var(--ease-out) backwards;
+    animation-delay: calc(min(var(--ci, 0), 14) * 28ms);
+  }
+}
 
 .tv-card.portrait { flex: 0 0 176px; }
 .poster-grid {
@@ -618,28 +850,32 @@ body.sidebar-open .glass-sidebar {
   aspect-ratio: 16 / 9;
   border-radius: var(--r-md);
   overflow: hidden;
-  background: var(--surface-2);
+  background: linear-gradient(135deg, var(--surface-2) 0%, var(--surface-1) 100%);
   border: 1px solid rgb(255 255 255 / 10%);
   box-shadow: 0 14px 32px -16px rgb(0 0 0 / 90%);
   transform-style: preserve-3d;
-  transition: transform var(--dur) var(--ease-spring), border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur) var(--ease-out);
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(0) scale(1);
+  transition: transform 340ms var(--ease-spring), border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur) var(--ease-out);
+  will-change: transform;
 }
 .tv-card.portrait .card-frame { aspect-ratio: 2 / 3; }
 
 .tv-card:hover .card-frame,
 .tv-card:focus-visible .card-frame {
-  transform: translateY(-4px) scale(1.028);
-  border-color: rgb(255 255 255 / 32%);
-  box-shadow: 0 26px 48px -18px rgb(0 0 0 / 95%), inset 0 1px 0 rgb(255 255 255 / 35%);
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-5px) scale(1.028);
+  border-color: rgb(255 255 255 / 34%);
+  box-shadow: 0 28px 52px -18px rgb(0 0 0 / 95%), inset 0 1px 0 rgb(255 255 255 / 38%);
 }
-.tv-card:active .card-frame { transform: scale(0.975); }
+.tv-card.is-tilting .card-frame {
+  transition: transform 90ms linear, border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur) var(--ease-out);
+}
+.tv-card:active .card-frame { transform: perspective(900px) scale(0.975); }
 .tv-card.vt-active .card-frame { view-transition-name: active-poster; }
 
 .card-frame img.card-art {
   width: 100%; height: 100%; object-fit: cover; object-position: center 15%;
-  transition: transform var(--dur-slow) var(--ease-out);
 }
-.tv-card:hover .card-frame img.card-art { transform: scale(1.04); }
+.tv-card:hover .card-frame img.card-art.is-loaded { transform: scale(1.045); }
 
 /* Specular Apple TV Glass Sheen following pointer */
 .card-sheen {
@@ -647,7 +883,7 @@ body.sidebar-open .glass-sidebar {
   inset: 0;
   pointer-events: none;
   opacity: 0;
-  background: radial-gradient(360px circle at var(--mx, 50%) var(--my, 30%), rgb(255 255 255 / 18%), transparent 60%);
+  background: radial-gradient(380px circle at var(--mx, 50%) var(--my, 30%), rgb(255 255 255 / 22%), transparent 58%);
   transition: opacity var(--dur) var(--ease-out);
 }
 .tv-card:hover .card-sheen { opacity: 1; }
@@ -656,11 +892,11 @@ body.sidebar-open .glass-sidebar {
   position: absolute;
   inset: auto 0 0;
   height: 58%;
-  background: linear-gradient(to top, rgb(0 0 0 / 78%) 0%, rgb(0 0 0 / 28%) 55%, transparent 100%);
+  background: linear-gradient(to top, rgb(0 0 0 / 80%) 0%, rgb(0 0 0 / 28%) 55%, transparent 100%);
   pointer-events: none;
 }
 
-/* Official Transparent Clearlogo inside 16:9 Landscape Card */
+/* Official Transparent Clearlogo with opposite-direction 3D depth parallax */
 .card-logo {
   position: absolute;
   left: 14px;
@@ -673,6 +909,11 @@ body.sidebar-open .glass-sidebar {
   object-position: left bottom;
   filter: drop-shadow(0 4px 14px rgb(0 0 0 / 78%));
   pointer-events: none;
+  transform: translate3d(var(--lx, 0px), var(--ly, 0px), 0);
+  transition: transform 260ms var(--ease-out), opacity 320ms var(--ease-out);
+}
+.tv-card.is-tilting .card-logo {
+  transition: transform 90ms linear, opacity 320ms var(--ease-out);
 }
 
 .card-placeholder {
@@ -693,12 +934,8 @@ body.sidebar-open .glass-sidebar {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 
-/* Studio Brand Strip (Apple TV Channels vibe) */
-.brand-strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
+/* Studio Brand Strip */
+.brand-strip { display: flex; flex-wrap: wrap; gap: 10px; }
 .brand-tile {
   height: 44px;
   padding: 0 20px;
@@ -765,6 +1002,7 @@ body.sidebar-open .glass-sidebar {
 .spec-badge.dv { background: var(--gold-soft); color: var(--gold); }
 .spec-badge.truehd { background: var(--ok-soft); color: var(--ok); }
 .spec-badge.dts { background: var(--danger-soft); color: var(--danger); }
+.spec-badge.sleep { background: rgb(142 182 255 / 14%); color: rgb(168 200 255); }
 
 .release-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 
@@ -778,11 +1016,13 @@ body.sidebar-open .glass-sidebar {
   padding: 16px 20px; border-radius: var(--r-md);
   background: var(--surface-1); border: 1px solid var(--line);
   display: flex; flex-direction: column; gap: 10px;
+  transition: border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
+.queue-item:hover { border-color: var(--line-strong); background: var(--surface-2); }
 .queue-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .queue-name { font-size: 14px; font-weight: 600; word-break: break-word; }
 .queue-bar { height: 5px; border-radius: 99px; background: var(--surface-3); overflow: hidden; }
-.queue-bar-fill { height: 100%; border-radius: 99px; background: #ffffff; transition: width 350ms var(--ease-out); }
+.queue-bar-fill { height: 100%; border-radius: 99px; background: #ffffff; transition: width 420ms var(--ease-out); }
 .queue-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--text-muted); }
 
 .warnings-stack { display: flex; flex-direction: column; gap: 8px; }
@@ -793,6 +1033,51 @@ body.sidebar-open .glass-sidebar {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
 }
 
+/* Bootstrapper & NIC Panels */
+.bootstrap-card, .nic-panel {
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.bootstrap-head, .nic-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.bootstrap-title { margin: 0; font-size: 17px; font-weight: 700; }
+.bootstrap-sub { margin: 4px 0 0; font-size: 12.5px; color: var(--text-muted); }
+.bootstrap-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.bootstrap-controls { display: flex; flex-wrap: wrap; gap: 10px; }
+.bootstrap-controls .field-input { flex: 1; min-width: 220px; height: 36px; }
+.bootstrap-progress { display: flex; flex-direction: column; gap: 8px; }
+.bootstrap-status-row { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-muted); }
+
+.nic-summary { font-size: 13px; color: var(--text-muted); }
+.nic-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+.nic-item {
+  padding: 12px 14px;
+  border-radius: var(--r-sm);
+  background: var(--surface-1);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+.nic-item.is-bound { border-color: rgb(48 209 88 / 42%); }
+.nic-item.is-virtual { opacity: 0.65; }
+.nic-item-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.nic-item-name { font-size: 13.5px; font-weight: 600; }
+.nic-item-desc { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nic-item-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-faint); }
+
 .engine-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; }
 .engine-card { padding: 20px; display: flex; flex-direction: column; gap: 14px; }
 .engine-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -801,8 +1086,14 @@ body.sidebar-open .glass-sidebar {
 .engine-btns { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .log-panel { padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; }
-.log-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.log-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .log-tabs { display: flex; gap: 8px; }
+.sse-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; color: var(--text-muted);
+  padding: 0 10px; height: 28px; border-radius: var(--r-pill);
+  background: rgb(255 255 255 / 5%); border: 1px solid var(--line);
+}
 .log-viewer {
   margin: 0; padding: 14px; border-radius: var(--r-sm);
   background: #050507; border: 1px solid var(--line);
@@ -810,6 +1101,7 @@ body.sidebar-open .glass-sidebar {
   font-size: 12px; line-height: 1.55; color: #d4d4d8;
   max-height: 280px; overflow: auto; white-space: pre-wrap; word-break: break-all;
 }
+.log-viewer.compact { max-height: 130px; }
 
 /* ==================== Native <dialog> Top-Layer Liquid Glass Modals ==================== */
 dialog {
@@ -889,9 +1181,10 @@ dialog[open]:where(:not([data-closing]))::backdrop {
 .sp-row {
   display: flex; align-items: center; gap: 12px;
   padding: 8px 10px; border-radius: var(--r-sm); text-align: left;
-  transition: background var(--dur-fast) var(--ease-out);
+  transition: background var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-spring);
 }
-.sp-row:hover { background: rgb(255 255 255 / 10%); }
+.sp-row:hover, .sp-row.sp-active { background: rgb(255 255 255 / 12%); }
+.sp-row:active { transform: scale(0.99); }
 .sp-thumb {
   width: 42px; height: 62px; border-radius: 6px; object-fit: cover;
   background: var(--surface-2); flex-shrink: 0;
@@ -945,6 +1238,8 @@ dialog[open]:where(:not([data-closing]))::backdrop {
   object-fit: cover; flex-shrink: 0;
   border: 1px solid rgb(255 255 255 / 22%);
   box-shadow: 0 20px 44px rgb(0 0 0 / 75%);
+}
+.cinema-dialog[open] .detail-poster {
   view-transition-name: active-poster;
 }
 .detail-heading-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -961,15 +1256,23 @@ dialog[open]:where(:not([data-closing]))::backdrop {
 .detail-overview { margin: 0; font-size: 14px; line-height: 1.68; color: rgb(245 245 247 / 82%); }
 .detail-section-title { font-size: 15px; font-weight: 700; margin: 0 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 
+.detail-fade-in {
+  animation: detail-soft-in 320ms var(--ease-out) both;
+}
+@keyframes detail-soft-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 .cast-row { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; }
 .cast-row::-webkit-scrollbar { display: none; }
 .cast-pill {
   flex: 0 0 auto; display: inline-flex; align-items: center; gap: 10px;
   padding: 5px 14px 5px 5px; border-radius: var(--r-pill);
   background: var(--surface-1); border: 1px solid var(--line);
-  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-spring);
 }
-.cast-pill:hover { background: var(--surface-2); border-color: var(--line-strong); }
+.cast-pill:hover { background: var(--surface-2); border-color: var(--line-strong); transform: translateY(-1px); }
 .cast-avatar { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; background: var(--surface-2); }
 .cast-name { font-size: 12.5px; font-weight: 600; text-align: left; }
 .cast-role { font-size: 11px; color: var(--text-muted); text-align: left; }
@@ -1004,10 +1307,14 @@ dialog[open]:where(:not([data-closing]))::backdrop {
 .spinner {
   display: inline-block; width: 15px; height: 15px; border-radius: 50%;
   border: 2px solid rgb(255 255 255 / 20%); border-top-color: #ffffff;
-  animation: spin 0.7s linear infinite; vertical-align: middle; margin-right: 8px;
+  vertical-align: middle; margin-right: 8px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .spinner { animation: spin 0.7s linear infinite; }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* Smooth @starting-style Toasts */
 .toast-rack {
   position: fixed; right: 24px; bottom: 24px; z-index: 90;
   display: flex; flex-direction: column; gap: 8px; max-width: 380px;
@@ -1019,25 +1326,73 @@ dialog[open]:where(:not([data-closing]))::backdrop {
   backdrop-filter: blur(24px);
   box-shadow: var(--glass-highlight), 0 18px 44px rgb(0 0 0 / 75%);
   color: #fff; font-size: 13px;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition: opacity 260ms var(--ease-out), transform 320ms var(--ease-spring);
+}
+@starting-style {
+  .toast {
+    opacity: 0;
+    transform: translateY(14px) scale(0.95);
+  }
+}
+.toast.is-leaving {
+  opacity: 0;
+  transform: translateY(8px) scale(0.96);
 }
 .toast.ok { border-color: rgb(48 209 88 / 45%); }
 .toast.err { border-color: rgb(255 69 58 / 50%); color: #fecaca; }
 
+/* ==================== View Transitions API Choreography ==================== */
+@keyframes vt-fade-out {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-6px) scale(0.992); }
+}
+@keyframes vt-fade-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.994); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+::view-transition-old(root) {
+  animation: vt-fade-out 220ms var(--ease-out) both;
+}
+::view-transition-new(root) {
+  animation: vt-fade-in 320ms var(--ease-out) both;
+}
+::view-transition-group(chrome-nav-trigger),
+::view-transition-group(chrome-float-cluster) {
+  z-index: 100;
+}
+::view-transition-old(chrome-nav-trigger),
+::view-transition-new(chrome-nav-trigger),
+::view-transition-old(chrome-float-cluster),
+::view-transition-new(chrome-float-cluster) {
+  animation: none;
+}
+::view-transition-group(active-poster) {
+  animation-duration: 360ms;
+  animation-timing-function: var(--ease-out);
+}
 ::view-transition-old(active-poster),
 ::view-transition-new(active-poster) {
-  height: 100%; object-fit: cover; border-radius: var(--r-md);
+  height: 100%;
+  object-fit: cover;
+  border-radius: var(--r-md);
 }
+
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*),
   ::view-transition-old(*),
   ::view-transition-new(*) { animation: none !important; }
+  .cinema-hero-bg { transition: opacity 200ms linear; transform: none !important; }
+  .card-frame, .card-logo { transform: none !important; }
 }
 
 @media (max-width: 820px) {
   .nav-trigger { top: 14px; left: 14px; }
   .float-cluster { top: 14px; right: 14px; }
   .cinema-hero-inner { padding: 0 20px 136px; }
-  .hero-dots { right: 20px; bottom: 136px; }
+  .hero-controls { right: 20px; bottom: 134px; }
   .shelves-stack, .shelf-container { padding-inline: 18px; }
   .page-shell { padding: 74px 18px 0; }
   .tv-card { flex: 0 0 250px; }

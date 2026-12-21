@@ -1,22 +1,28 @@
-//! Embedded single-binary HTTP server (`axum`) serving the cinema WebUI + JSON APIs
-//! with on-demand engine cold wake and automatic idle sleep.
+//! Embedded single-binary HTTP server (`axum`) serving the cinema WebUI + JSON/SSE APIs
+//! with on-demand engine cold wake, automatic idle sleep, bootstrapper, and NIC tuning.
 
 use std::collections::HashMap;
+use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
+use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use futures_util::stream::{self, StreamExt};
 use lighting_arrs_core::{
-    fetch_qb_snapshot, grab_release_to_qb, is_autostart_enabled, qb_delete, qb_set_paused,
-    save_install_dir_pointer, search_prowlarr, set_autostart_enabled, sync_qb_categories,
-    LightingConfig, SearchCategory, ServiceId, ServiceState, StackSnapshot, Supervisor,
+    apply_qb_live_upload_limit, audit_network_state, bind_qb_to_interface, fetch_qb_snapshot,
+    grab_release_to_qb, is_autostart_enabled, qb_delete, qb_set_paused, qbittorrent_ini_path,
+    run_bootstrap_install, save_install_dir_pointer, search_prowlarr, set_autostart_enabled,
+    sync_qb_categories, sync_qb_upload_limit, BootstrapManager, LightingConfig, SearchCategory,
+    ServiceId, ServiceState, StackSnapshot, Supervisor,
 };
 use serde::Deserialize;
+use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::RwLock;
 use tracing::info;
 
@@ -31,7 +37,8 @@ const ICON_PNG: &[u8] = include_bytes!("../assets/icons/icon-256.png");
 pub struct AppState {
     pub supervisor: Arc<Supervisor>,
     pub tmdb: Arc<TmdbClient>,
-    pub tray: Arc<TrayHandle>,
+    pub bootstrap: Arc<BootstrapManager>,
+    pub tray: Option<Arc<TrayHandle>>,
     pub last_prowlarr_use: RwLock<Option<Instant>>,
     pub last_qb_busy: RwLock<Option<Instant>>,
 }
@@ -58,6 +65,12 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/fix-posix", post(api_fix_posix))
         .route("/api/services/{target}/{action}", post(api_service_action))
         .route("/api/logs/{target}", get(api_logs))
+        .route("/api/logs/{target}/clear", post(api_clear_logs))
+        .route("/api/logs/{target}/stream", get(api_logs_stream))
+        .route("/api/bootstrap/status", get(api_bootstrap_status))
+        .route("/api/bootstrap/install", post(api_bootstrap_install))
+        .route("/api/network/adapters", get(api_network_adapters))
+        .route("/api/network/bind-qb", post(api_network_bind_qb))
         .route("/api/search", get(api_search))
         .route("/api/qb/snapshot", get(api_qb_snapshot))
         .route("/api/qb/grab", post(api_qb_grab))
@@ -71,7 +84,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .with_state(state)
 }
 
-/// Background idle sleep watchdog: gracefully stops Prowlarr and qBittorrent when idle,
+/// Background idle sleep watchdog: gracefully sleeps Prowlarr and qBittorrent when idle,
 /// keeping background RAM at ~5–10 MB while preserving zero-wait cold wake on demand.
 pub fn spawn_idle_watchdog(state: Arc<AppState>) {
     tokio::spawn(async move {
@@ -105,9 +118,9 @@ pub fn spawn_idle_watchdog(state: Arc<AppState>) {
                 if idle_elapsed >= threshold {
                     info!(
                         mins = cfg.idle_sleep_mins,
-                        "Prowlarr idle threshold reached; sleeping gracefully"
+                        "Prowlarr idle threshold reached; entering auto-sleep"
                     );
-                    let _ = state.supervisor.stop_service(ServiceId::Prowlarr).await;
+                    let _ = state.supervisor.sleep_service(ServiceId::Prowlarr).await;
                 }
             }
 
@@ -117,10 +130,9 @@ pub fn spawn_idle_watchdog(state: Arc<AppState>) {
             });
             if qb_running {
                 let snap = fetch_qb_snapshot(state.supervisor.http_client(), &cfg).await;
-                let has_active = snap
-                    .tasks
-                    .iter()
-                    .any(|t| !t.paused && (t.progress < 0.9999 || t.dlspeed_bps > 0 || t.upspeed_bps > 0));
+                let has_active = snap.tasks.iter().any(|t| {
+                    !t.paused && (t.progress < 0.9999 || t.dlspeed_bps > 0 || t.upspeed_bps > 0)
+                });
                 if has_active {
                     state.touch_qb().await;
                 } else {
@@ -135,9 +147,9 @@ pub fn spawn_idle_watchdog(state: Arc<AppState>) {
                     if idle_elapsed >= threshold {
                         info!(
                             mins = cfg.idle_sleep_mins,
-                            "qBittorrent has 0 active tasks past threshold; sleeping gracefully"
+                            "qBittorrent has 0 active tasks past threshold; entering auto-sleep"
                         );
-                        let _ = state.supervisor.stop_service(ServiceId::Qbittorrent).await;
+                        let _ = state.supervisor.sleep_service(ServiceId::Qbittorrent).await;
                     }
                 }
             }
@@ -193,6 +205,7 @@ async fn api_status(State(state): State<Arc<AppState>>) -> Response {
     let warnings = state.supervisor.preflight_warnings().await;
     let (media_server_name, media_server_online, media_server_url) =
         state.supervisor.probe_media_server().await;
+    let net_audit = audit_network_state(cfg.as_ref());
 
     let snap = StackSnapshot {
         install_dir: cfg.as_ref().map(|c| c.install_dir.display().to_string()),
@@ -200,6 +213,17 @@ async fn api_status(State(state): State<Arc<AppState>>) -> Response {
             .as_ref()
             .map(|c| c.is_valid_install_layout())
             .unwrap_or(false),
+        prowlarr_installed: cfg
+            .as_ref()
+            .map(|c| c.is_prowlarr_installed())
+            .unwrap_or(false),
+        qb_installed: cfg.as_ref().map(|c| c.is_qb_installed()).unwrap_or(false),
+        qb_ini_ready: cfg
+            .as_ref()
+            .map(|c| qbittorrent_ini_path(c).is_file())
+            .unwrap_or(false),
+        qb_bound_nic: net_audit.bound_interface,
+        recommended_nic: net_audit.recommended_interface,
         config_version: cfg.as_ref().map(|c| c.version.clone()),
         autostart_enabled: is_autostart_enabled(),
         media_server_name,
@@ -235,6 +259,7 @@ struct SaveSettingsPayload {
     tv_dir: Option<String>,
     tmdb_api_key: Option<String>,
     idle_sleep_mins: Option<u64>,
+    #[serde(rename = "uploadLimitKB", alias = "uploadLimitKb")]
     upload_limit_kb: Option<u32>,
 }
 
@@ -251,7 +276,15 @@ async fn api_save_settings(
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from(r"D:\MediaStack"));
+                .unwrap_or_else(|| PathBuf::from(r"D:\LightingArrs"));
+            if !dir.is_dir() {
+                if let Err(e) = std::fs::create_dir_all(&dir) {
+                    return json_err(
+                        StatusCode::BAD_REQUEST,
+                        format!("无法创建安装目录 {}: {e}", dir.display()),
+                    );
+                }
+            }
             match LightingConfig::from_install_dir(&dir) {
                 Ok(c) => c,
                 Err(e) => return json_err(StatusCode::BAD_REQUEST, e.to_string()),
@@ -294,10 +327,24 @@ async fn api_save_settings(
     }
 
     if let Err(e) = cfg.save() {
-        return json_err(StatusCode::INTERNAL_SERVER_ERROR, format!("保存配置失败: {e}"));
+        return json_err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("保存配置失败: {e}"),
+        );
     }
     let _ = save_install_dir_pointer(&cfg.install_dir);
     let _ = sync_qb_categories(&cfg);
+    let _ = sync_qb_upload_limit(&cfg);
+
+    let qb_running = state
+        .supervisor
+        .all_statuses()
+        .await
+        .iter()
+        .any(|s| s.id == ServiceId::Qbittorrent && matches!(s.state, ServiceState::Running));
+    if qb_running {
+        let _ = apply_qb_live_upload_limit(state.supervisor.http_client(), &cfg).await;
+    }
 
     state.supervisor.set_config(cfg).await;
     state.tmdb.clear_cache().await;
@@ -316,7 +363,9 @@ async fn api_toggle_autostart(
 ) -> Response {
     match set_autostart_enabled(payload.enabled) {
         Ok(actual) => {
-            state.tray.sync_autostart(actual);
+            if let Some(ref tray) = state.tray {
+                tray.sync_autostart(actual);
+            }
             Json(serde_json::json!({ "enabled": actual })).into_response()
         }
         Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, e),
@@ -366,6 +415,7 @@ async fn api_service_action(
                 state.supervisor.ensure_running(id).await
             }
             "stop" => state.supervisor.stop_service(id).await,
+            "sleep" => state.supervisor.sleep_service(id).await,
             "restart" => {
                 match id {
                     ServiceId::Prowlarr => state.touch_prowlarr().await,
@@ -385,15 +435,177 @@ async fn api_service_action(
     }
 }
 
-async fn api_logs(
+async fn api_logs(State(state): State<Arc<AppState>>, Path(target): Path<String>) -> Response {
+    let Some(id) = ServiceId::from_target_str(&target) else {
+        return json_err(StatusCode::BAD_REQUEST, format!("未知引擎: {target}"));
+    };
+    let lines = state.supervisor.get_logs(id, 200).await;
+    Json(lines).into_response()
+}
+
+async fn api_clear_logs(
     State(state): State<Arc<AppState>>,
     Path(target): Path<String>,
 ) -> Response {
     let Some(id) = ServiceId::from_target_str(&target) else {
         return json_err(StatusCode::BAD_REQUEST, format!("未知引擎: {target}"));
     };
-    let lines = state.supervisor.get_logs(id, 200).await;
-    Json(lines).into_response()
+    state.supervisor.clear_logs(id).await;
+    Json(serde_json::json!({ "ok": true })).into_response()
+}
+
+async fn api_logs_stream(
+    State(state): State<Arc<AppState>>,
+    Path(target): Path<String>,
+) -> Response {
+    let Some(id) = ServiceId::from_target_str(&target) else {
+        return json_err(StatusCode::BAD_REQUEST, format!("未知引擎: {target}"));
+    };
+
+    let history = state.supervisor.get_logs(id, 100).await;
+    let rx = state.supervisor.subscribe_logs();
+
+    let history_stream = stream::iter(history.into_iter().filter_map(|line| {
+        serde_json::to_string(&line)
+            .ok()
+            .map(|json| Ok::<Event, Infallible>(Event::default().data(json)))
+    }));
+
+    let live_stream = stream::unfold(rx, move |mut rx| async move {
+        loop {
+            match rx.recv().await {
+                Ok(line) => {
+                    if line.service == id {
+                        if let Ok(json) = serde_json::to_string(&line) {
+                            return Some((Ok::<Event, Infallible>(Event::default().data(json)), rx));
+                        }
+                    }
+                }
+                Err(RecvError::Lagged(_)) => continue,
+                Err(RecvError::Closed) => return None,
+            }
+        }
+    });
+
+    Sse::new(history_stream.chain(live_stream))
+        .keep_alive(KeepAlive::default())
+        .into_response()
+}
+
+async fn api_bootstrap_status(State(state): State<Arc<AppState>>) -> Response {
+    let snap = state.bootstrap.snapshot().await;
+    Json(snap).into_response()
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BootstrapInstallPayload {
+    install_dir: Option<String>,
+    #[serde(default = "default_true")]
+    prowlarr: bool,
+    #[serde(default = "default_true")]
+    qbittorrent: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+async fn api_bootstrap_install(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<BootstrapInstallPayload>,
+) -> Response {
+    let target_dir = payload
+        .install_dir
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+
+    let cfg = match (target_dir, state.supervisor.get_config().await) {
+        (Some(dir), existing) => {
+            if let Err(e) = std::fs::create_dir_all(&dir) {
+                return json_err(
+                    StatusCode::BAD_REQUEST,
+                    format!("无法创建部署目录 {}: {e}", dir.display()),
+                );
+            }
+            let mut next = LightingConfig::from_install_dir(&dir)
+                .unwrap_or_else(|_| LightingConfig::default_for_dir(dir.clone()));
+            if let Some(old) = existing {
+                if next.tmdb_api_key.is_empty() {
+                    next.tmdb_api_key = old.tmdb_api_key;
+                }
+                if next.movies_dir.as_os_str().is_empty() {
+                    next.movies_dir = old.movies_dir;
+                }
+                if next.tv_dir.as_os_str().is_empty() {
+                    next.tv_dir = old.tv_dir;
+                }
+            }
+            let _ = next.save();
+            let _ = save_install_dir_pointer(&next.install_dir);
+            state.supervisor.set_config(next.clone()).await;
+            next
+        }
+        (None, Some(existing)) => existing,
+        (None, None) => {
+            let dir = PathBuf::from(r"D:\LightingArrs");
+            if let Err(e) = std::fs::create_dir_all(&dir) {
+                return json_err(
+                    StatusCode::BAD_REQUEST,
+                    format!("无法创建默认部署目录 {}: {e}", dir.display()),
+                );
+            }
+            let cfg = LightingConfig::default_for_dir(dir);
+            let _ = cfg.save();
+            let _ = save_install_dir_pointer(&cfg.install_dir);
+            state.supervisor.set_config(cfg.clone()).await;
+            cfg
+        }
+    };
+
+    if let Err(e) = state.bootstrap.try_begin("开始部署便携引擎").await {
+        return json_err(StatusCode::CONFLICT, e);
+    }
+
+    let manager = state.bootstrap.clone();
+    tokio::spawn(async move {
+        run_bootstrap_install(manager, cfg, payload.prowlarr, payload.qbittorrent).await;
+    });
+
+    Json(serde_json::json!({ "ok": true, "started": true })).into_response()
+}
+
+async fn api_network_adapters(State(state): State<Arc<AppState>>) -> Response {
+    let cfg = state.supervisor.get_config().await;
+    let audit = audit_network_state(cfg.as_ref());
+    Json(audit).into_response()
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BindNicPayload {
+    interface: Option<String>,
+}
+
+async fn api_network_bind_qb(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<BindNicPayload>,
+) -> Response {
+    let Some(cfg) = state.supervisor.get_config().await else {
+        return json_err(StatusCode::BAD_REQUEST, "尚未配置安装目录");
+    };
+    match bind_qb_to_interface(
+        state.supervisor.http_client(),
+        &cfg,
+        payload.interface.as_deref(),
+    )
+    .await
+    {
+        Ok(msg) => Json(serde_json::json!({ "ok": true, "message": msg })).into_response(),
+        Err(e) => json_err(StatusCode::BAD_REQUEST, e),
+    }
 }
 
 async fn api_search(
@@ -417,7 +629,10 @@ async fn api_search(
     // On-demand cold wake Prowlarr if sleeping/stopped
     state.touch_prowlarr().await;
     if let Err(e) = state.supervisor.ensure_running(ServiceId::Prowlarr).await {
-        return json_err(StatusCode::SERVICE_UNAVAILABLE, format!("唤醒 Prowlarr 失败: {e}"));
+        return json_err(
+            StatusCode::SERVICE_UNAVAILABLE,
+            format!("唤醒 Prowlarr 失败: {e}"),
+        );
     }
 
     match search_prowlarr(state.supervisor.http_client(), &cfg, query, cat).await {
@@ -492,6 +707,13 @@ async fn api_qb_pause(
     let Some(cfg) = state.supervisor.get_config().await else {
         return json_err(StatusCode::BAD_REQUEST, "尚未配置安装目录");
     };
+    let snap = fetch_qb_snapshot(state.supervisor.http_client(), &cfg).await;
+    if !snap.online {
+        return json_err(
+            StatusCode::CONFLICT,
+            "qBittorrent 当前处于休眠状态，请先点击「手动唤醒」后再控制队列。",
+        );
+    }
     state.touch_qb().await;
     match qb_set_paused(
         state.supervisor.http_client(),
@@ -520,6 +742,13 @@ async fn api_qb_delete(
     let Some(cfg) = state.supervisor.get_config().await else {
         return json_err(StatusCode::BAD_REQUEST, "尚未配置安装目录");
     };
+    let snap = fetch_qb_snapshot(state.supervisor.http_client(), &cfg).await;
+    if !snap.online {
+        return json_err(
+            StatusCode::CONFLICT,
+            "qBittorrent 当前处于休眠状态，请先唤醒下载器后再移除任务。",
+        );
+    }
     state.touch_qb().await;
     match qb_delete(
         state.supervisor.http_client(),
@@ -606,15 +835,113 @@ async fn api_tmdb_title(
     }
 }
 
-async fn api_tmdb_person(
-    State(state): State<Arc<AppState>>,
-    Path(id): Path<u64>,
-) -> Response {
+async fn api_tmdb_person(State(state): State<Arc<AppState>>, Path(id): Path<u64>) -> Response {
     let Some(key) = resolve_tmdb_key(&state).await else {
         return json_err(StatusCode::PRECONDITION_REQUIRED, "尚未配置 TMDB API Key");
     };
     match state.tmdb.fetch_person_detail(&key, id).await {
         Ok(detail) => Json(detail).into_response(),
         Err(e) => json_err(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lighting_arrs_core::supervisor::NoopSink;
+    use tokio::net::TcpListener;
+
+    async fn spawn_test_server(
+        cfg: Option<LightingConfig>,
+    ) -> (String, tokio::task::JoinHandle<()>) {
+        let supervisor = Supervisor::new(cfg, Arc::new(NoopSink)).unwrap();
+        let state = Arc::new(AppState {
+            supervisor,
+            tmdb: Arc::new(TmdbClient::new()),
+            bootstrap: Arc::new(BootstrapManager::new()),
+            tray: None,
+            last_prowlarr_use: RwLock::new(None),
+            last_qb_busy: RwLock::new(None),
+        });
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let router = build_router(state);
+        let handle = tokio::spawn(async move {
+            let _ = axum::serve(listener, router).await;
+        });
+        (format!("http://127.0.0.1:{port}"), handle)
+    }
+
+    #[tokio::test]
+    async fn api_status_settings_and_logs_routes_work_end_to_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = LightingConfig::default_for_dir(dir.path().to_path_buf());
+        let (base, handle) = spawn_test_server(Some(cfg.clone())).await;
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+
+        // 1. GET /api/status
+        let status_json: serde_json::Value = client
+            .get(format!("{base}/api/status"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(status_json["prowlarrInstalled"], false);
+        assert_eq!(status_json["qbInstalled"], false);
+        assert_eq!(status_json["uploadLimitKB"], 500);
+
+        // 2. POST /api/settings syncs uploadLimitKB into qBittorrent.ini
+        let save_resp = client
+            .post(format!("{base}/api/settings"))
+            .json(&serde_json::json!({
+                "moviesDir": "E:\\Movies",
+                "tvDir": "E:\\TV",
+                "uploadLimitKB": 750,
+                "idleSleepMins": 20
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert!(save_resp.status().is_success());
+
+        let ini_raw = std::fs::read_to_string(qbittorrent_ini_path(&cfg)).unwrap();
+        assert!(ini_raw.contains("Session\\GlobalMaxUploadRate=768000"));
+
+        // 3. POST /api/logs/prowlarr/clear & unknown target 400
+        let clr = client
+            .post(format!("{base}/api/logs/prowlarr/clear"))
+            .send()
+            .await
+            .unwrap();
+        assert!(clr.status().is_success());
+
+        let bad = client
+            .post(format!("{base}/api/logs/unknown/clear"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+
+        // 4. GET /api/network/adapters & /api/bootstrap/status
+        let net_resp = client
+            .get(format!("{base}/api/network/adapters"))
+            .send()
+            .await
+            .unwrap();
+        assert!(net_resp.status().is_success());
+
+        let boot_resp: serde_json::Value = client
+            .get(format!("{base}/api/bootstrap/status"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(boot_resp["phase"], "idle");
+
+        handle.abort();
     }
 }

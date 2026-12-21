@@ -2,14 +2,16 @@
 //! multi-backdrop rotation, platform/studio discovery, and in-memory TTL cache.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
-use tokio::sync::RwLock;
+use tokio::sync::{RwLock, Semaphore};
 
 const TMDB_BASE: &str = "https://api.themoviedb.org/3";
 const CACHE_TTL: Duration = Duration::from_secs(20 * 60);
+const MAX_CONCURRENT_ARTWORK_FETCHES: usize = 8;
 
 struct CacheEntry {
     expires: Instant,
@@ -19,6 +21,7 @@ struct CacheEntry {
 pub struct TmdbClient {
     http: reqwest::Client,
     cache: RwLock<HashMap<String, CacheEntry>>,
+    artwork_sem: Arc<Semaphore>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -49,16 +52,23 @@ pub struct HomeDiscoverPayload {
     pub top_rated: Vec<MediaCard>,
 }
 
+impl Default for TmdbClient {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl TmdbClient {
     pub fn new() -> Self {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(12))
-            .user_agent("LightingArrs/1.0")
+            .user_agent("LightingArrs/1.1")
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
         Self {
             http,
             cache: RwLock::new(HashMap::new()),
+            artwork_sem: Arc::new(Semaphore::new(MAX_CONCURRENT_ARTWORK_FETCHES)),
         }
     }
 
@@ -94,23 +104,33 @@ impl TmdbClient {
         let trimmed = api_key.trim();
         let is_v4_jwt = trimmed.starts_with("eyJ") && trimmed.len() > 60;
 
-        let mut req = self.http.get(&url);
-        let mut query: Vec<(String, String)> = params
-            .iter()
-            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
-            .collect();
+        let mut attempt = 0u8;
+        let resp = loop {
+            let mut req = self.http.get(&url);
+            let mut query: Vec<(String, String)> = params
+                .iter()
+                .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+                .collect();
 
-        if is_v4_jwt {
-            req = req.bearer_auth(trimmed);
-        } else {
-            query.push(("api_key".to_string(), trimmed.to_string()));
-        }
+            if is_v4_jwt {
+                req = req.bearer_auth(trimmed);
+            } else {
+                query.push(("api_key".to_string(), trimmed.to_string()));
+            }
 
-        let resp = req
-            .query(&query)
-            .send()
-            .await
-            .map_err(|e| format!("无法连接 TMDB（请检查代理分流）: {e}"))?;
+            let resp = req
+                .query(&query)
+                .send()
+                .await
+                .map_err(|e| format!("无法连接 TMDB（请检查代理分流）: {e}"))?;
+
+            if resp.status().as_u16() == 429 && attempt == 0 {
+                attempt += 1;
+                tokio::time::sleep(Duration::from_millis(650)).await;
+                continue;
+            }
+            break resp;
+        };
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -152,6 +172,9 @@ impl TmdbClient {
         kind: &str,
         id: u64,
     ) -> (Option<String>, Option<String>, Vec<String>) {
+        let Ok(_permit) = self.artwork_sem.clone().acquire_owned().await else {
+            return (None, None, Vec::new());
+        };
         let normalized = if kind == "tv" { "tv" } else { "movie" };
         let path = format!("/{normalized}/{id}/images");
         let Ok(val) = self

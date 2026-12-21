@@ -59,9 +59,41 @@ pub fn sync_qb_categories(cfg: &LightingConfig) -> Result<(), String> {
     std::fs::write(&path, payload).map_err(|e| format!("写入 categories.json 失败: {e}"))
 }
 
-/// Safely inserts or updates `Session\DiskIOType=Posix` under `[BitTorrent]` in `qBittorrent.ini`
-/// without clobbering any existing settings. Returns `Ok(true)` if modified, `Ok(false)` if already set.
-pub fn apply_posix_disk_io_fix(cfg: &LightingConfig) -> Result<bool, String> {
+/// Reads a key under a given `[Section]` in portable `qBittorrent.ini`.
+pub fn read_ini_key(cfg: &LightingConfig, section: &str, key: &str) -> Option<String> {
+    let ini_path = qbittorrent_ini_path(cfg);
+    let content = std::fs::read_to_string(&ini_path).ok()?;
+    let target_section = format!("[{section}]");
+    let mut in_section = false;
+
+    for line in content.trim_start_matches('\u{feff}').lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            in_section = trimmed.eq_ignore_ascii_case(&target_section);
+            continue;
+        }
+        if in_section {
+            if let Some((k, v)) = trimmed.split_once('=') {
+                if k.trim().eq_ignore_ascii_case(key) {
+                    let val = v.trim();
+                    if !val.is_empty() {
+                        return Some(val.to_string());
+                    }
+                    return None;
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Safely inserts or updates key/value pairs under `[section]` in `qBittorrent.ini`
+/// without clobbering unrelated settings. Returns `Ok(true)` if any value changed.
+pub fn upsert_ini_keys(
+    cfg: &LightingConfig,
+    section: &str,
+    entries: &[(&str, String)],
+) -> Result<bool, String> {
     let ini_path = qbittorrent_ini_path(cfg);
     if let Some(parent) = ini_path.parent() {
         std::fs::create_dir_all(parent)
@@ -69,7 +101,8 @@ pub fn apply_posix_disk_io_fix(cfg: &LightingConfig) -> Result<bool, String> {
     }
 
     let existing = if ini_path.is_file() {
-        std::fs::read_to_string(&ini_path).map_err(|e| format!("读取 qBittorrent.ini 失败: {e}"))?
+        std::fs::read_to_string(&ini_path)
+            .map_err(|e| format!("读取 qBittorrent.ini 失败: {e}"))?
     } else {
         String::new()
     };
@@ -83,51 +116,110 @@ pub fn apply_posix_disk_io_fix(cfg: &LightingConfig) -> Result<bool, String> {
     let mut lines: Vec<String> = existing
         .trim_start_matches('\u{feff}')
         .lines()
-        .map(|l| l.to_string())
+        .map(String::from)
         .collect();
 
-    let mut in_bt_section = false;
-    let mut bt_header_idx: Option<usize> = None;
-    let mut disk_io_idx: Option<usize> = None;
+    let target_section = format!("[{section}]");
+    let mut changed = false;
 
-    for (idx, line) in lines.iter().enumerate() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') && trimmed.ends_with(']') {
-            in_bt_section = trimmed.eq_ignore_ascii_case("[BitTorrent]");
-            if in_bt_section {
-                bt_header_idx = Some(idx);
+    for (key, value) in entries {
+        let mut in_section = false;
+        let mut section_header_idx: Option<usize> = None;
+        let mut key_idx: Option<usize> = None;
+        let mut already_same = false;
+
+        for (idx, line) in lines.iter().enumerate() {
+            let trimmed = line.trim();
+            if trimmed.starts_with('[') && trimmed.ends_with(']') {
+                in_section = trimmed.eq_ignore_ascii_case(&target_section);
+                if in_section {
+                    section_header_idx = Some(idx);
+                }
+                continue;
             }
-            continue;
-        }
-        if in_bt_section {
-            if let Some((k, v)) = trimmed.split_once('=') {
-                if k.trim().eq_ignore_ascii_case("Session\\DiskIOType") {
-                    if v.trim().eq_ignore_ascii_case("Posix") {
-                        return Ok(false);
+            if in_section {
+                if let Some((k, v)) = trimmed.split_once('=') {
+                    if k.trim().eq_ignore_ascii_case(key) {
+                        if v.trim() == value.as_str() {
+                            already_same = true;
+                        } else {
+                            key_idx = Some(idx);
+                        }
+                        break;
                     }
-                    disk_io_idx = Some(idx);
-                    break;
                 }
             }
         }
+
+        if already_same {
+            continue;
+        }
+
+        let formatted = format!("{key}={value}");
+        if let Some(idx) = key_idx {
+            lines[idx] = formatted;
+        } else if let Some(header_idx) = section_header_idx {
+            lines.insert(header_idx + 1, formatted);
+        } else {
+            if !lines.is_empty() && !lines.last().map(|l| l.trim().is_empty()).unwrap_or(true) {
+                lines.push(String::new());
+            }
+            lines.push(target_section.clone());
+            lines.push(formatted);
+        }
+        changed = true;
     }
 
-    if let Some(idx) = disk_io_idx {
-        lines[idx] = "Session\\DiskIOType=Posix".to_string();
-    } else if let Some(header_idx) = bt_header_idx {
-        lines.insert(header_idx + 1, "Session\\DiskIOType=Posix".to_string());
-    } else {
-        if !lines.is_empty() && !lines.last().map(|l| l.trim().is_empty()).unwrap_or(true) {
-            lines.push(String::new());
-        }
-        lines.push("[BitTorrent]".to_string());
-        lines.push("Session\\DiskIOType=Posix".to_string());
+    if !changed {
+        return Ok(false);
     }
 
     let mut out = lines.join(line_ending);
     out.push_str(line_ending);
     std::fs::write(&ini_path, out).map_err(|e| format!("写入 qBittorrent.ini 失败: {e}"))?;
     Ok(true)
+}
+
+/// Safely inserts or updates `Session\DiskIOType=Posix` under `[BitTorrent]` in `qBittorrent.ini`
+/// without clobbering any existing settings. Returns `Ok(true)` if modified, `Ok(false)` if already set.
+pub fn apply_posix_disk_io_fix(cfg: &LightingConfig) -> Result<bool, String> {
+    upsert_ini_keys(
+        cfg,
+        "BitTorrent",
+        &[("Session\\DiskIOType", "Posix".to_string())],
+    )
+}
+
+/// Persists `Session\GlobalMaxUploadRate` (bytes/sec) into portable `qBittorrent.ini`.
+pub fn sync_qb_upload_limit(cfg: &LightingConfig) -> Result<bool, String> {
+    let bytes_per_sec = u64::from(cfg.upload_limit_kb).saturating_mul(1024);
+    upsert_ini_keys(
+        cfg,
+        "BitTorrent",
+        &[("Session\\GlobalMaxUploadRate", bytes_per_sec.to_string())],
+    )
+}
+
+/// Persists network interface binding into portable `qBittorrent.ini`.
+pub fn sync_qb_interface(
+    cfg: &LightingConfig,
+    interface_id: &str,
+    interface_name: &str,
+) -> Result<bool, String> {
+    upsert_ini_keys(
+        cfg,
+        "BitTorrent",
+        &[
+            ("Session\\Interface", interface_id.trim().to_string()),
+            ("Session\\InterfaceName", interface_name.trim().to_string()),
+        ],
+    )
+}
+
+/// Returns the currently bound qBittorrent network interface name (or ID) from `qBittorrent.ini`.
+pub fn read_qb_bound_interface(cfg: &LightingConfig) -> Option<String> {
+    read_ini_key(cfg, "BitTorrent", "Session\\InterfaceName")
+        .or_else(|| read_ini_key(cfg, "BitTorrent", "Session\\Interface"))
 }
 
 /// Hidden portable qBittorrent sidecar managed under a Win32 Job Object.
@@ -204,5 +296,15 @@ mod tests {
         let content = std::fs::read_to_string(&ini_path).unwrap();
         assert!(content.contains("Session\\DiskIOType=Posix"));
         assert!(!apply_posix_disk_io_fix(&cfg).unwrap());
+
+        assert!(sync_qb_upload_limit(&cfg).unwrap());
+        assert_eq!(
+            read_ini_key(&cfg, "BitTorrent", "Session\\GlobalMaxUploadRate").as_deref(),
+            Some("512000")
+        );
+        assert!(!sync_qb_upload_limit(&cfg).unwrap());
+
+        assert!(sync_qb_interface(&cfg, "{GUID-123}", "Ethernet").unwrap());
+        assert_eq!(read_qb_bound_interface(&cfg).as_deref(), Some("Ethernet"));
     }
 }
