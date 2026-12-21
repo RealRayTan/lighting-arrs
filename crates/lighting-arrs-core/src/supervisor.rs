@@ -903,13 +903,12 @@ impl Supervisor {
                     match rt.state {
                         ServiceState::Stopping | ServiceState::Stopped | ServiceState::Sleeping => {
                             rt.started_at = None;
-                            rt.state = if rt.sleep_pending
-                                || matches!(rt.state, ServiceState::Sleeping)
-                            {
-                                ServiceState::Sleeping
-                            } else {
-                                ServiceState::Stopped
-                            };
+                            rt.state =
+                                if rt.sleep_pending || matches!(rt.state, ServiceState::Sleeping) {
+                                    ServiceState::Sleeping
+                                } else {
+                                    ServiceState::Stopped
+                                };
                         }
                         ServiceState::Starting
                         | ServiceState::Running

@@ -68,18 +68,19 @@ async fn main() {
     };
 
     // 2. Discover portable directory and load lighting-arrs.json
-    let config = discover_install_dir(cli_install_dir).and_then(|dir| {
-        match LightingConfig::from_install_dir(&dir) {
-            Ok(cfg) => {
-                let _ = save_install_dir_pointer(&dir);
-                Some(cfg)
-            }
-            Err(e) => {
-                warn!(error = %e, "failed to load lighting-arrs config");
-                None
-            }
-        }
-    });
+    let config =
+        discover_install_dir(cli_install_dir).and_then(
+            |dir| match LightingConfig::from_install_dir(&dir) {
+                Ok(cfg) => {
+                    let _ = save_install_dir_pointer(&dir);
+                    Some(cfg)
+                }
+                Err(e) => {
+                    warn!(error = %e, "failed to load lighting-arrs config");
+                    None
+                }
+            },
+        );
 
     let ui_port = config.as_ref().map(|c| c.ui_port).unwrap_or(7860);
 

@@ -191,10 +191,9 @@ async fn download_to_file(client: &reqwest::Client, url: &str, dest: &Path) -> R
 }
 
 fn copy_dir_contents(src: &Path, dst: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(dst)
-        .map_err(|e| format!("创建目录 {} 失败: {e}", dst.display()))?;
-    for entry in std::fs::read_dir(src)
-        .map_err(|e| format!("读取目录 {} 失败: {e}", src.display()))?
+    std::fs::create_dir_all(dst).map_err(|e| format!("创建目录 {} 失败: {e}", dst.display()))?;
+    for entry in
+        std::fs::read_dir(src).map_err(|e| format!("读取目录 {} 失败: {e}", src.display()))?
     {
         let entry = entry.map_err(|e| format!("遍历目录项失败: {e}"))?;
         let from = entry.path();
@@ -237,7 +236,11 @@ async fn run_bootstrap_inner(
 
     // 1. Prepare directory skeleton
     manager
-        .update(10, "准备目录", format!("初始化便携目录 {}", cfg.install_dir.display()))
+        .update(
+            10,
+            "准备目录",
+            format!("初始化便携目录 {}", cfg.install_dir.display()),
+        )
         .await;
     for dir in [
         cfg.install_dir.clone(),
@@ -254,19 +257,20 @@ async fn run_bootstrap_inner(
             .map_err(|e| format!("创建目录 {} 失败: {e}", dir.display()))?;
     }
 
-    let tmp_root = std::env::temp_dir().join(format!(
-        "lighting-arrs-bootstrap-{}",
-        std::process::id()
-    ));
+    let tmp_root =
+        std::env::temp_dir().join(format!("lighting-arrs-bootstrap-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp_root);
-    std::fs::create_dir_all(&tmp_root)
-        .map_err(|e| format!("创建临时目录失败: {e}"))?;
+    std::fs::create_dir_all(&tmp_root).map_err(|e| format!("创建临时目录失败: {e}"))?;
 
     let outcome = async {
         // 2. Prowlarr portable package
         if install_prowlarr && !cfg.is_prowlarr_installed() {
             manager
-                .update(22, "部署 Prowlarr", "正在查询 Prowlarr 官方最新 Windows x64 便携包...")
+                .update(
+                    22,
+                    "部署 Prowlarr",
+                    "正在查询 Prowlarr 官方最新 Windows x64 便携包...",
+                )
                 .await;
             let rel: GitHubRelease = client
                 .get(PROWLARR_LATEST_API)
@@ -289,13 +293,17 @@ async fn run_bootstrap_inner(
             download_to_file(&client, &asset.browser_download_url, &zip_path).await?;
 
             let ext_dir = tmp_root.join("ext_prowlarr");
-            std::fs::create_dir_all(&ext_dir)
-                .map_err(|e| format!("创建解压目录失败: {e}"))?;
+            std::fs::create_dir_all(&ext_dir).map_err(|e| format!("创建解压目录失败: {e}"))?;
             manager
                 .update(48, "解压 Prowlarr", "正在使用系统 tar.exe 解压 Prowlarr...")
                 .await;
             let out = tokio::process::Command::new("tar.exe")
-                .args(["-xf", &zip_path.display().to_string(), "-C", &ext_dir.display().to_string()])
+                .args([
+                    "-xf",
+                    &zip_path.display().to_string(),
+                    "-C",
+                    &ext_dir.display().to_string(),
+                ])
                 .output()
                 .await
                 .map_err(|e| format!("调用 tar.exe 解压 Prowlarr 失败: {e}"))?;
@@ -327,13 +335,21 @@ async fn run_bootstrap_inner(
 
             let qb_setup = tmp_root.join("qbittorrent_x64_setup.exe");
             manager
-                .update(70, "下载 qBittorrent", "正在下载官方 qBittorrent Windows x64 安装包...")
+                .update(
+                    70,
+                    "下载 qBittorrent",
+                    "正在下载官方 qBittorrent Windows x64 安装包...",
+                )
                 .await;
             download_to_file(&client, QB_LATEST_URL, &qb_setup).await?;
 
             let qb_dst: PathBuf = cfg.apps_dir().join("qbittorrent");
             manager
-                .update(82, "便携解包 qBittorrent", "正在以零污染便携模式解包 qBittorrent...")
+                .update(
+                    82,
+                    "便携解包 qBittorrent",
+                    "正在以零污染便携模式解包 qBittorrent...",
+                )
                 .await;
             let out_arg = format!("-o{}", qb_dst.display());
             let out = tokio::process::Command::new(&seven_z)
@@ -358,7 +374,11 @@ async fn run_bootstrap_inner(
 
         // 4. Initialize qBittorrent.ini, categories & physical NIC binding
         manager
-            .update(92, "写入便携调优配置", "正在初始化 qBittorrent.ini、分类目录与物理网卡...")
+            .update(
+                92,
+                "写入便携调优配置",
+                "正在初始化 qBittorrent.ini、分类目录与物理网卡...",
+            )
             .await;
         let created_ini = ensure_qb_ini_initialized(cfg)?;
         let _ = sync_qb_categories(cfg);
@@ -369,7 +389,9 @@ async fn run_bootstrap_inner(
         }
         let _ = cfg.save();
 
-        Ok::<String, String>("便携引擎与默认调优配置已部署完毕，现在可直接搜片或唤醒服务。".to_string())
+        Ok::<String, String>(
+            "便携引擎与默认调优配置已部署完毕，现在可直接搜片或唤醒服务。".to_string(),
+        )
     }
     .await;
 

@@ -49,7 +49,9 @@ pub fn cleanup_legacy_autostart() {
                 if run_key.get_value::<String, _>(legacy).is_ok() {
                     match run_key.delete_value(legacy) {
                         Ok(()) => info!(key = legacy, "removed legacy Run key"),
-                        Err(e) => warn!(key = legacy, error = %e, "failed to remove legacy Run key"),
+                        Err(e) => {
+                            warn!(key = legacy, error = %e, "failed to remove legacy Run key")
+                        }
                     }
                 }
             }

@@ -178,7 +178,11 @@ impl TmdbClient {
         let normalized = if kind == "tv" { "tv" } else { "movie" };
         let path = format!("/{normalized}/{id}/images");
         let Ok(val) = self
-            .get_json(api_key, &path, &[("include_image_language", "zh-CN,en,null")])
+            .get_json(
+                api_key,
+                &path,
+                &[("include_image_language", "zh-CN,en,null")],
+            )
             .await
         else {
             return (None, None, Vec::new());
@@ -298,7 +302,10 @@ impl TmdbClient {
             "disney" => (
                 "/discover/movie",
                 "movie",
-                vec![("with_companies", "2|3|420"), ("sort_by", "popularity.desc")],
+                vec![
+                    ("with_companies", "2|3|420"),
+                    ("sort_by", "popularity.desc"),
+                ],
             ),
             "a24" => (
                 "/discover/movie",
@@ -329,11 +336,7 @@ impl TmdbClient {
         Ok(cards)
     }
 
-    pub async fn search_multi(
-        &self,
-        api_key: &str,
-        query: &str,
-    ) -> Result<Vec<MediaCard>, String> {
+    pub async fn search_multi(&self, api_key: &str, query: &str) -> Result<Vec<MediaCard>, String> {
         let trimmed = query.trim();
         if trimmed.is_empty() {
             return Ok(Vec::new());
@@ -418,15 +421,12 @@ impl TmdbClient {
             })
             .unwrap_or_default();
 
-        let runtime = val
-            .get("runtime")
-            .and_then(|v| v.as_u64())
-            .or_else(|| {
-                val.get("episode_run_time")
-                    .and_then(|v| v.as_array())
-                    .and_then(|a| a.first())
-                    .and_then(|v| v.as_u64())
-            });
+        let runtime = val.get("runtime").and_then(|v| v.as_u64()).or_else(|| {
+            val.get("episode_run_time")
+                .and_then(|v| v.as_array())
+                .and_then(|a| a.first())
+                .and_then(|v| v.as_u64())
+        });
 
         let director = val
             .get("credits")
@@ -511,14 +511,11 @@ impl TmdbClient {
             .map(String::from);
 
         let logo_path = val.get("images").and_then(pick_best_logo);
-        let preferred_poster = val
-            .get("images")
-            .and_then(pick_best_poster)
-            .or_else(|| {
-                val.get("poster_path")
-                    .and_then(|v| v.as_str())
-                    .map(String::from)
-            });
+        let preferred_poster = val.get("images").and_then(pick_best_poster).or_else(|| {
+            val.get("poster_path")
+                .and_then(|v| v.as_str())
+                .map(String::from)
+        });
         let extra_backdrops = val
             .get("images")
             .map(pick_extra_backdrops)
@@ -710,7 +707,11 @@ fn pick_extra_backdrops(images: &serde_json::Value) -> Vec<String> {
     };
     bgs.iter()
         .filter(|b| b.get("iso_639_1").map(|v| v.is_null()).unwrap_or(true))
-        .filter_map(|b| b.get("file_path").and_then(|v| v.as_str()).map(String::from))
+        .filter_map(|b| {
+            b.get("file_path")
+                .and_then(|v| v.as_str())
+                .map(String::from)
+        })
         .take(5)
         .collect()
 }

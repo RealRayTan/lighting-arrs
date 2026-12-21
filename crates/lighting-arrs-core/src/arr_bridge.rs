@@ -352,7 +352,8 @@ pub fn parse_release_badges(title: &str) -> ReleaseSpecBadges {
         || lower.contains("dolby.vision")
         || lower.contains("dolby-vision")
         || lower.contains("dolby_vision");
-    let hdr = has_tok("hdr") || has_tok("hdr10") || has_tok("hdr10+") || lower.contains("hdr10plus");
+    let hdr =
+        has_tok("hdr") || has_tok("hdr10") || has_tok("hdr10+") || lower.contains("hdr10plus");
     let has_dts = has_tok("dts")
         || has_tok("dtshd")
         || has_tok("dtsx")

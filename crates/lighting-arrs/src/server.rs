@@ -166,11 +166,7 @@ async fn serve_index() -> Response {
 }
 
 async fn serve_css() -> Response {
-    (
-        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-        APP_CSS,
-    )
-        .into_response()
+    ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], APP_CSS).into_response()
 }
 
 async fn serve_js() -> Response {
@@ -231,10 +227,7 @@ async fn api_status(State(state): State<Arc<AppState>>) -> Response {
         media_server_url,
         ui_port: cfg.as_ref().map(|c| c.ui_port).unwrap_or(7860),
         idle_sleep_mins: cfg.as_ref().map(|c| c.idle_sleep_mins).unwrap_or(15),
-        has_tmdb_key: cfg
-            .as_ref()
-            .and_then(|c| c.resolved_tmdb_key())
-            .is_some(),
+        has_tmdb_key: cfg.as_ref().and_then(|c| c.resolved_tmdb_key()).is_some(),
         movies_dir: cfg
             .as_ref()
             .map(|c| c.movies_dir.display().to_string())
@@ -477,7 +470,10 @@ async fn api_logs_stream(
                 Ok(line) => {
                     if line.service == id {
                         if let Ok(json) = serde_json::to_string(&line) {
-                            return Some((Ok::<Event, Infallible>(Event::default().data(json)), rx));
+                            return Some((
+                                Ok::<Event, Infallible>(Event::default().data(json)),
+                                rx,
+                            ));
                         }
                     }
                 }
@@ -670,7 +666,11 @@ async fn api_qb_grab(
 
     // On-demand cold wake qBittorrent if sleeping/stopped
     state.touch_qb().await;
-    if let Err(e) = state.supervisor.ensure_running(ServiceId::Qbittorrent).await {
+    if let Err(e) = state
+        .supervisor
+        .ensure_running(ServiceId::Qbittorrent)
+        .await
+    {
         return json_err(
             StatusCode::SERVICE_UNAVAILABLE,
             format!("唤醒 qBittorrent 失败: {e}"),
@@ -795,10 +795,7 @@ async fn api_tmdb_home(State(state): State<Arc<AppState>>) -> Response {
     }
 }
 
-async fn api_tmdb_brand(
-    State(state): State<Arc<AppState>>,
-    Path(brand): Path<String>,
-) -> Response {
+async fn api_tmdb_brand(State(state): State<Arc<AppState>>, Path(brand): Path<String>) -> Response {
     let Some(key) = resolve_tmdb_key(&state).await else {
         return json_err(StatusCode::PRECONDITION_REQUIRED, "尚未配置 TMDB API Key");
     };

@@ -101,8 +101,7 @@ pub fn upsert_ini_keys(
     }
 
     let existing = if ini_path.is_file() {
-        std::fs::read_to_string(&ini_path)
-            .map_err(|e| format!("读取 qBittorrent.ini 失败: {e}"))?
+        std::fs::read_to_string(&ini_path).map_err(|e| format!("读取 qBittorrent.ini 失败: {e}"))?
     } else {
         String::new()
     };

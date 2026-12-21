@@ -169,12 +169,13 @@ pub async fn bind_qb_to_interface(
     requested_name_or_id: Option<&str>,
 ) -> Result<String, String> {
     let adapters = list_network_adapters();
-    let target = match requested_name_or_id.map(str::trim).filter(|s| !s.is_empty()) {
+    let target = match requested_name_or_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(req) => adapters
             .into_iter()
-            .find(|a| {
-                a.friendly_name.eq_ignore_ascii_case(req) || a.id.eq_ignore_ascii_case(req)
-            })
+            .find(|a| a.friendly_name.eq_ignore_ascii_case(req) || a.id.eq_ignore_ascii_case(req))
             .ok_or_else(|| format!("未找到活动网卡: {req}"))?,
         None => adapters
             .into_iter()
@@ -325,7 +326,10 @@ mod tests {
     fn filters_virtual_adapters_and_recommends_fastest_physical_nic() {
         assert!(is_virtual_adapter("Clash", "Wintun Userspace Tunnel"));
         assert!(is_virtual_adapter("Meta", "Mihomo TUN"));
-        assert!(is_virtual_adapter("vEthernet (WSL)", "Hyper-V Virtual Ethernet"));
+        assert!(is_virtual_adapter(
+            "vEthernet (WSL)",
+            "Hyper-V Virtual Ethernet"
+        ));
         assert!(!is_virtual_adapter(
             "以太网",
             "Realtek PCIe 2.5GbE Family Controller"

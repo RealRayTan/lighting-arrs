@@ -256,11 +256,8 @@ impl LightingConfig {
                 source,
             })?;
             let trimmed = raw.trim_start_matches('\u{feff}');
-            let mut cfg: LightingConfig =
-                serde_json::from_str(trimmed).map_err(|source| ConfigError::Json {
-                    path,
-                    source,
-                })?;
+            let mut cfg: LightingConfig = serde_json::from_str(trimmed)
+                .map_err(|source| ConfigError::Json { path, source })?;
             cfg.install_dir = dir.to_path_buf();
             Ok(cfg)
         } else {
@@ -290,11 +287,10 @@ impl LightingConfig {
 
     pub fn save(&self) -> Result<(), ConfigError> {
         let path = self.install_dir.join("lighting-arrs.json");
-        let payload =
-            serde_json::to_string_pretty(self).map_err(|source| ConfigError::Json {
-                path: path.clone(),
-                source,
-            })?;
+        let payload = serde_json::to_string_pretty(self).map_err(|source| ConfigError::Json {
+            path: path.clone(),
+            source,
+        })?;
         std::fs::write(&path, payload).map_err(|source| ConfigError::Io { path, source })
     }
 
