@@ -191,7 +191,8 @@ async fn api_status(State(state): State<Arc<AppState>>) -> Response {
     let cfg = state.supervisor.get_config().await;
     let services = state.supervisor.all_statuses().await;
     let warnings = state.supervisor.preflight_warnings().await;
-    let plex_online = state.supervisor.probe_plex_online().await;
+    let (media_server_name, media_server_online, media_server_url) =
+        state.supervisor.probe_media_server().await;
 
     let snap = StackSnapshot {
         install_dir: cfg.as_ref().map(|c| c.install_dir.display().to_string()),
@@ -201,8 +202,9 @@ async fn api_status(State(state): State<Arc<AppState>>) -> Response {
             .unwrap_or(false),
         config_version: cfg.as_ref().map(|c| c.version.clone()),
         autostart_enabled: is_autostart_enabled(),
-        plex_online,
-        plex_port: cfg.as_ref().map(|c| c.ports.plex).unwrap_or(32400),
+        media_server_name,
+        media_server_online,
+        media_server_url,
         ui_port: cfg.as_ref().map(|c| c.ui_port).unwrap_or(7860),
         idle_sleep_mins: cfg.as_ref().map(|c| c.idle_sleep_mins).unwrap_or(15),
         has_tmdb_key: cfg

@@ -106,8 +106,9 @@ pub struct StackSnapshot {
     pub install_dir_valid: bool,
     pub config_version: Option<String>,
     pub autostart_enabled: bool,
-    pub plex_online: bool,
-    pub plex_port: u16,
+    pub media_server_name: String,
+    pub media_server_online: bool,
+    pub media_server_url: String,
     pub ui_port: u16,
     pub idle_sleep_mins: u64,
     pub has_tmdb_key: bool,
@@ -141,6 +142,8 @@ pub struct ServicePorts {
     pub qbittorrent: u16,
     #[serde(default = "default_prowlarr_port")]
     pub prowlarr: u16,
+    #[serde(default = "default_jellyfin_port")]
+    pub jellyfin: u16,
     #[serde(default = "default_plex_port")]
     pub plex: u16,
 }
@@ -150,6 +153,7 @@ impl Default for ServicePorts {
         Self {
             qbittorrent: default_qb_port(),
             prowlarr: default_prowlarr_port(),
+            jellyfin: default_jellyfin_port(),
             plex: default_plex_port(),
         }
     }
@@ -160,6 +164,9 @@ fn default_qb_port() -> u16 {
 }
 fn default_prowlarr_port() -> u16 {
     9696
+}
+fn default_jellyfin_port() -> u16 {
+    8096
 }
 fn default_plex_port() -> u16 {
     32400
@@ -325,6 +332,10 @@ impl LightingConfig {
 
     pub fn webui_url(&self, id: ServiceId) -> String {
         format!("http://127.0.0.1:{}", self.port_for(id))
+    }
+
+    pub fn jellyfin_url(&self) -> String {
+        format!("http://127.0.0.1:{}", self.ports.jellyfin)
     }
 
     pub fn plex_url(&self) -> String {

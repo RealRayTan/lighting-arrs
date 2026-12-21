@@ -314,18 +314,22 @@
       `;
     }).join('');
 
+    const mediaName = snap.mediaServerName || 'Jellyfin';
+    const mediaOnline = !!snap.mediaServerOnline;
+    const mediaUrl = snap.mediaServerUrl || 'http://127.0.0.1:8096';
+
     cards.innerHTML += `
       <article class="engine-card glass-plate">
         <div class="engine-top">
-          <div class="engine-name"><span class="dot ${snap.plexOnline ? 'ok' : ''}"></span><span>本地影院与直落目录</span></div>
-          <span class="spec-badge ${snap.plexOnline ? 'truehd' : ''}">${snap.plexOnline ? 'Plex 在线' : 'Plex 未检测'}</span>
+          <div class="engine-name"><span class="dot ${mediaOnline ? 'ok' : ''}"></span><span>本地影院与直落目录</span></div>
+          <span class="spec-badge ${mediaOnline ? 'truehd' : ''}">${mediaOnline ? `${esc(mediaName)} 在线` : `${esc(mediaName)} 未检测`}</span>
         </div>
         <div class="engine-meta">
           <span>电影 <strong>${esc(snap.moviesDir || '未设置')}</strong></span>
           <span>剧集 <strong>${esc(snap.tvDir || '未设置')}</strong></span>
         </div>
         <div class="engine-btns">
-          <a class="btn btn-sm btn-glass" href="http://127.0.0.1:${snap.plexPort}/web" target="_blank" rel="noreferrer">打开 Plex ↗</a>
+          <a class="btn btn-sm btn-glass" href="${esc(mediaUrl)}" target="_blank" rel="noreferrer">打开 ${esc(mediaName)} ↗</a>
           <button type="button" class="btn btn-sm btn-ghost" id="eng-open-settings">修改目录与休眠</button>
         </div>
       </article>

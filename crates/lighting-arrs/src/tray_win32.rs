@@ -200,12 +200,12 @@ fn run_tray_thread(
 
     let web_prowlarr = MenuItem::with_id("web_prowlarr", "Prowlarr 索引器", true, None);
     let web_qb = MenuItem::with_id("web_qbittorrent", "qBittorrent 下载器", true, None);
-    let web_plex = MenuItem::with_id("web_plex", "Plex 本地影院", true, None);
+    let web_media = MenuItem::with_id("web_media", "Jellyfin 本地影院", true, None);
 
     let web_submenu = match Submenu::with_items(
         "直达底层 WebUI",
         true,
-        &[&web_prowlarr, &web_qb, &web_plex],
+        &[&web_prowlarr, &web_qb, &web_media],
     ) {
         Ok(s) => s,
         Err(e) => {

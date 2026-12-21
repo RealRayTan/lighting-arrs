@@ -190,10 +190,11 @@ async fn main() {
                         });
                     }
                     TrayCommand::OpenWebUi(target) => {
-                        if let Some(cfg) = supervisor.get_config().await {
-                            let url = if target == "plex" {
-                                cfg.plex_url()
-                            } else if let Some(id) = ServiceId::from_target_str(&target) {
+                        if target == "media" {
+                            let (_, _, media_url) = supervisor.probe_media_server().await;
+                            open_browser_url(&media_url);
+                        } else if let Some(cfg) = supervisor.get_config().await {
+                            let url = if let Some(id) = ServiceId::from_target_str(&target) {
                                 cfg.webui_url(id)
                             } else {
                                 ui_url.clone()

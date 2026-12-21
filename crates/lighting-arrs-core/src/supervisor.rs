@@ -305,15 +305,40 @@ impl Supervisor {
         }
     }
 
-    pub async fn probe_plex_online(&self) -> bool {
-        let port = self
-            .config
-            .read()
-            .await
-            .as_ref()
-            .map(|c| c.ports.plex)
-            .unwrap_or(32400);
-        probe_plex_online(port).await
+    /// Probes local media servers (Jellyfin primary on `:8096`, Plex fallback on `:32400`).
+    /// Returns `(display_name, is_online, web_url)`.
+    pub async fn probe_media_server(&self) -> (String, bool, String) {
+        let (jf_port, plex_port) = {
+            let guard = self.config.read().await;
+            let jf = guard.as_ref().map(|c| c.ports.jellyfin).unwrap_or(8096);
+            let px = guard.as_ref().map(|c| c.ports.plex).unwrap_or(32400);
+            (jf, px)
+        };
+
+        let (jf_up, plex_up) = tokio::join!(
+            probe_tcp_port(jf_port, Duration::from_millis(300)),
+            probe_tcp_port(plex_port, Duration::from_millis(300)),
+        );
+
+        if jf_up {
+            (
+                "Jellyfin".to_string(),
+                true,
+                format!("http://127.0.0.1:{jf_port}"),
+            )
+        } else if plex_up {
+            (
+                "Plex".to_string(),
+                true,
+                format!("http://127.0.0.1:{plex_port}/web"),
+            )
+        } else {
+            (
+                "Jellyfin".to_string(),
+                false,
+                format!("http://127.0.0.1:{jf_port}"),
+            )
+        }
     }
 
     /// Ensures `id` is online and accepting local TCP connections (on-demand cold wake).
@@ -1121,11 +1146,6 @@ pub async fn probe_tcp_port(port: u16, timeout: Duration) -> bool {
         .await
         .map(|res| res.is_ok())
         .unwrap_or(false)
-}
-
-/// Probes whether the local unmanaged Plex server on `127.0.0.1:<port>` is online.
-pub async fn probe_plex_online(port: u16) -> bool {
-    probe_tcp_port(port, Duration::from_millis(250)).await
 }
 
 async fn is_local_port_open(port: u16, timeout: Duration) -> bool {

@@ -6,7 +6,7 @@
 
 <p align="center"><strong>给 Windows 影音党准备的「私人 Apple TV 影院 + 一键 4K 蓝光原盘下载器」</strong></p>
 
-[![Release: v1.0.0](https://img.shields.io/badge/Release-v1.0.0-ffffff?style=flat-square)](https://github.com/RealRayTan/lighting-arrs/releases)
+[![Release: v1.0.1](https://img.shields.io/badge/Release-v1.0.1-ffffff?style=flat-square)](https://github.com/RealRayTan/lighting-arrs/releases)
 [![Binary: ~4.3 MB](https://img.shields.io/badge/Single%20EXE-~4.3%20MB-30d158?style=flat-square)](#实测性能与体积)
 [![Platform: Windows 10/11](https://img.shields.io/badge/Windows-10%2F11%20x64-0078D6?style=flat-square)](#怎么上手使用)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](./LICENSE)
@@ -15,12 +15,12 @@
 
 ## 一、用大白话说：这到底是个什么东西？
 
-如果你平时喜欢在电脑或电视（比如接 LG OLED 电视 + Plex / Kodi）上看 **4K 蓝光原盘电影** 或 **整季美剧/英剧**，`LightingArrs` 就是帮你把 **「找片 → 挑高清版本 → 下载入库」** 整套流程合二为一的小工具。
+如果你平时喜欢在电脑或电视（比如接 LG OLED 电视 + Jellyfin / Plex / Kodi）上看 **4K 蓝光原盘电影** 或 **整季美剧/英剧**，`LightingArrs` 就是帮你把 **「找片 → 挑高清版本 → 下载入库」** 整套流程合二为一的小工具。
 
 打开它，你会看到一个像 **Apple TV** 一样干净高级的暗夜影院界面：
 - 满屏电影剧照 + **官方透明片名 Logo** + 16:9 宽屏卡片 + 鼠标移到屏幕左边缘自动滑出的**液态玻璃侧边栏**；
 - 支持按 **Apple TV+ / HBO / A24 / Disney / Netflix** 厂牌逛片，或者点导演/演员看他的全部代表作；
-- 看到想看的电影或整季剧，直接点进去，点一下 **「搜 4K 蓝光」**，再点一下 **「下载」**，文件就会全速下好并自动放进你的电影库或剧集库，等你打开 Plex / Kodi 直接无损播放。
+- 看到想看的电影或整季剧，直接点进去，点一下 **「搜 4K 蓝光」**，再点一下 **「下载」**，文件就会全速下好并自动放进你的电影库或剧集库，等你打开 Jellyfin / Plex / Kodi 直接无损播放。
 
 而且它**非常轻**：整个软件编译出来只有一个 **4.3 MB 的 `.exe`**，不用装 Docker，不用开虚拟机，平时不下载的时候后台只占 **几 MB 到十几 MB 内存**，打游戏、看片完全感觉不到它的存在。
 

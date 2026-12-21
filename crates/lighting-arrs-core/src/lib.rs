@@ -23,5 +23,5 @@ pub use state::{
     ServicePorts, ServiceState, ServiceStatus, StackSnapshot,
 };
 pub use supervisor::{
-    probe_plex_online, probe_tcp_port, CrashTracker, RingBuffer, Supervisor, SupervisorSink,
+    probe_tcp_port, CrashTracker, RingBuffer, Supervisor, SupervisorSink,
 };
