@@ -144,17 +144,27 @@ impl TmdbClient {
         Ok(json)
     }
 
-    /// Fetches transparent official title logo (`clearlogo`) + textless alternate backdrops.
-    async fn fetch_artwork(&self, api_key: &str, kind: &str, id: u64) -> (Option<String>, Vec<String>) {
+    /// Fetches transparent official title logo (`clearlogo`), strict zh-CN/en poster,
+    /// and textless alternate backdrops (strictly excluding Traditional Chinese HK/TW artwork).
+    async fn fetch_artwork(
+        &self,
+        api_key: &str,
+        kind: &str,
+        id: u64,
+    ) -> (Option<String>, Option<String>, Vec<String>) {
         let normalized = if kind == "tv" { "tv" } else { "movie" };
         let path = format!("/{normalized}/{id}/images");
         let Ok(val) = self
-            .get_json(api_key, &path, &[("include_image_language", "zh,en,null")])
+            .get_json(api_key, &path, &[("include_image_language", "zh-CN,en,null")])
             .await
         else {
-            return (None, Vec::new());
+            return (None, None, Vec::new());
         };
-        (pick_best_logo(&val), pick_extra_backdrops(&val))
+        (
+            pick_best_logo(&val),
+            pick_best_poster(&val),
+            pick_extra_backdrops(&val),
+        )
     }
 
     async fn enrich_cards_artwork(&self, api_key: &str, cards: &mut [MediaCard], limit: usize) {
@@ -164,8 +174,14 @@ impl TmdbClient {
             let id = cards[i].id;
             async move { (i, self.fetch_artwork(api_key, &kind, id).await) }
         });
-        for (idx, (logo, backdrops)) in join_all(futs).await {
+        for (idx, (logo, poster, backdrops)) in join_all(futs).await {
             cards[idx].logo_path = logo;
+            if let Some(p) = poster {
+                cards[idx].poster_path = Some(p);
+            }
+            if let Some(first_clean_bg) = backdrops.first() {
+                cards[idx].backdrop_path = Some(first_clean_bg.clone());
+            }
             cards[idx].extra_backdrops = backdrops;
         }
     }
@@ -181,7 +197,7 @@ impl TmdbClient {
         let mut trending = parse_card_list(&tr_res?, None);
         let mut movies = parse_card_list(&mov_res.unwrap_or_default(), Some("movie"));
         let mut tv = parse_card_list(&tv_res.unwrap_or_default(), Some("tv"));
-        let top_rated = parse_card_list(&top_res.unwrap_or_default(), Some("movie"));
+        let mut top_rated = parse_card_list(&top_res.unwrap_or_default(), Some("movie"));
 
         // Hero candidates: items with widescreen backdrop + overview
         let mut hero: Vec<MediaCard> = trending
@@ -200,12 +216,13 @@ impl TmdbClient {
             .cloned()
             .collect();
 
-        // Concurrently fetch official transparent PNG logos + alternate backdrops
+        // Concurrently fetch strict zh-CN / en official logos, posters & textless backdrops
         tokio::join!(
             self.enrich_cards_artwork(api_key, &mut hero, 6),
             self.enrich_cards_artwork(api_key, &mut featured_landscape, 10),
-            self.enrich_cards_artwork(api_key, &mut movies, 8),
-            self.enrich_cards_artwork(api_key, &mut tv, 8),
+            self.enrich_cards_artwork(api_key, &mut movies, 12),
+            self.enrich_cards_artwork(api_key, &mut tv, 10),
+            self.enrich_cards_artwork(api_key, &mut top_rated, 12),
         );
 
         // Propagate enriched logos back to trending list where IDs match
@@ -285,7 +302,7 @@ impl TmdbClient {
         params.extend(extra_params);
         let val = self.get_json(api_key, path, &params).await?;
         let mut cards = parse_card_list(&val, Some(forced_kind));
-        self.enrich_cards_artwork(api_key, &mut cards, 10).await;
+        self.enrich_cards_artwork(api_key, &mut cards, 16).await;
         Ok(cards)
     }
 
@@ -344,7 +361,7 @@ impl TmdbClient {
                 &[
                     ("language", "zh-CN"),
                     ("append_to_response", "credits,videos,external_ids,images"),
-                    ("include_image_language", "zh,en,null"),
+                    ("include_image_language", "zh-CN,en,null"),
                 ],
             )
             .await?;
@@ -471,10 +488,23 @@ impl TmdbClient {
             .map(String::from);
 
         let logo_path = val.get("images").and_then(pick_best_logo);
+        let preferred_poster = val
+            .get("images")
+            .and_then(pick_best_poster)
+            .or_else(|| {
+                val.get("poster_path")
+                    .and_then(|v| v.as_str())
+                    .map(String::from)
+            });
         let extra_backdrops = val
             .get("images")
             .map(pick_extra_backdrops)
             .unwrap_or_default();
+        let preferred_backdrop = extra_backdrops.first().cloned().or_else(|| {
+            val.get("backdrop_path")
+                .and_then(|v| v.as_str())
+                .map(String::from)
+        });
 
         Ok(serde_json::json!({
             "id": id,
@@ -486,8 +516,8 @@ impl TmdbClient {
             "voteCount": val.get("vote_count").and_then(|v| v.as_u64()).unwrap_or(0),
             "overview": val.get("overview").and_then(|v| v.as_str()).unwrap_or(""),
             "tagline": val.get("tagline").and_then(|v| v.as_str()).unwrap_or(""),
-            "posterPath": val.get("poster_path").and_then(|v| v.as_str()),
-            "backdropPath": val.get("backdrop_path").and_then(|v| v.as_str()),
+            "posterPath": preferred_poster,
+            "backdropPath": preferred_backdrop,
             "logoPath": logo_path,
             "extraBackdrops": extra_backdrops,
             "runtime": runtime,
@@ -561,8 +591,30 @@ impl TmdbClient {
     }
 }
 
-/// Picks the crispest transparent PNG title logo: prefers Chinese (`zh`), then English (`en`),
-/// preferring horizontal aspect ratio (`aspect_ratio >= 1.4`) and highest vote average.
+/// Scores TMDB image language strictly preferring Mainland Simplified Chinese (`zh-CN`),
+/// falling back to English (`en`), then language-neutral (`null`), and REJECTING `zh-HK`/`zh-TW`.
+fn score_cn_or_en_lang(item: &serde_json::Value) -> Option<i32> {
+    let lang = item.get("iso_639_1").and_then(|v| v.as_str()).unwrap_or("");
+    let country = item
+        .get("iso_3166_1")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    match lang {
+        "zh" => {
+            if country.eq_ignore_ascii_case("CN") {
+                Some(30)
+            } else {
+                // Reject Traditional Chinese (HK / TW) and unspecified zh artwork
+                None
+            }
+        }
+        "en" => Some(20),
+        "" => Some(10),
+        _ => None,
+    }
+}
+
+/// Picks the crispest transparent PNG title logo: strictly `zh-CN` first, else `en`, never HK/TW.
 fn pick_best_logo(images: &serde_json::Value) -> Option<String> {
     let logos = images.get("logos")?.as_array()?;
     let mut best: Option<(i32, f64, String)> = None;
@@ -574,12 +626,8 @@ fn pick_best_logo(images: &serde_json::Value) -> Option<String> {
         if fp.ends_with(".svg") {
             continue;
         }
-        let lang = item.get("iso_639_1").and_then(|v| v.as_str()).unwrap_or("");
-        let lang_rank = match lang {
-            "zh" => 30,
-            "en" => 20,
-            "" => 10,
-            _ => 0,
+        let Some(lang_rank) = score_cn_or_en_lang(item) else {
+            continue;
         };
         let aspect = item
             .get("aspect_ratio")
@@ -598,6 +646,34 @@ fn pick_best_logo(images: &serde_json::Value) -> Option<String> {
         };
         if replace {
             best = Some((total_rank, votes, fp.to_string()));
+        }
+    }
+
+    best.map(|(_, _, fp)| fp)
+}
+
+/// Picks the cleanest poster: strictly `zh-CN` first, else `en`, else textless, never HK/TW.
+fn pick_best_poster(images: &serde_json::Value) -> Option<String> {
+    let posters = images.get("posters")?.as_array()?;
+    let mut best: Option<(i32, f64, String)> = None;
+
+    for item in posters {
+        let Some(fp) = item.get("file_path").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let Some(lang_rank) = score_cn_or_en_lang(item) else {
+            continue;
+        };
+        let votes = item
+            .get("vote_average")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
+        let replace = match &best {
+            None => true,
+            Some((br, bv, _)) => lang_rank > *br || (lang_rank == *br && votes > *bv),
+        };
+        if replace {
+            best = Some((lang_rank, votes, fp.to_string()));
         }
     }
 
@@ -691,4 +767,33 @@ fn parse_card(item: &serde_json::Value, forced_kind: Option<&str>) -> Option<Med
         logo_path: None,
         extra_backdrops: Vec::new(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn logo_selection_strictly_prefers_zh_cn_then_en_and_rejects_hk_tw() {
+        // Case 1: HK has higher vote than CN and EN -> must pick CN
+        let images_with_cn = serde_json::json!({
+            "logos": [
+                { "iso_639_1": "zh", "iso_3166_1": "HK", "file_path": "/hk.png", "vote_average": 9.9, "aspect_ratio": 2.5 },
+                { "iso_639_1": "zh", "iso_3166_1": "TW", "file_path": "/tw.png", "vote_average": 9.5, "aspect_ratio": 2.5 },
+                { "iso_639_1": "en", "iso_3166_1": "US", "file_path": "/en.png", "vote_average": 8.0, "aspect_ratio": 2.5 },
+                { "iso_639_1": "zh", "iso_3166_1": "CN", "file_path": "/cn.png", "vote_average": 5.0, "aspect_ratio": 2.5 }
+            ]
+        });
+        assert_eq!(pick_best_logo(&images_with_cn).as_deref(), Some("/cn.png"));
+
+        // Case 2: Only HK/TW and EN exist (no CN) -> must fall back to EN, never HK/TW
+        let images_no_cn = serde_json::json!({
+            "logos": [
+                { "iso_639_1": "zh", "iso_3166_1": "HK", "file_path": "/hk.png", "vote_average": 9.9, "aspect_ratio": 2.5 },
+                { "iso_639_1": "zh", "iso_3166_1": "TW", "file_path": "/tw.png", "vote_average": 9.5, "aspect_ratio": 2.5 },
+                { "iso_639_1": "en", "iso_3166_1": "US", "file_path": "/en.png", "vote_average": 4.0, "aspect_ratio": 2.5 }
+            ]
+        });
+        assert_eq!(pick_best_logo(&images_no_cn).as_deref(), Some("/en.png"));
+    }
 }
