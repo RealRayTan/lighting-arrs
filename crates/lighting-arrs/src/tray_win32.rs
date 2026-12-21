@@ -110,41 +110,35 @@ impl TrayHandle {
     }
 }
 
-/// Procedurally generates a crisp 32x32 RGBA lightning-bolt disc icon (zero image crate overhead).
-fn build_tray_icon(ring_rgb: [u8; 3], bolt_rgb: [u8; 3]) -> Result<Icon, String> {
+const BASE_TRAY_RGBA: &[u8] = include_bytes!("../assets/icons/tray-32.rgba");
+
+/// Builds a 32x32 Win32 tray icon from the embedded Liquid Glass squircle artwork,
+/// optionally compositing a crisp bottom-right status indicator dot.
+fn build_tray_icon(status_dot_rgb: Option<[u8; 3]>) -> Result<Icon, String> {
     const W: u32 = 32;
     const H: u32 = 32;
-    let mut rgba = vec![0u8; (W * H * 4) as usize];
+    let mut rgba = BASE_TRAY_RGBA.to_vec();
 
-    for y in 0..H {
-        for x in 0..W {
-            let dx = x as f32 - 15.5;
-            let dy = y as f32 - 15.5;
-            let r = (dx * dx + dy * dy).sqrt();
-            let idx = ((y * W + x) * 4) as usize;
-            if r <= 14.5 {
-                let fy = y as f32;
-                let fx = x as f32;
-                let in_bolt = (fy >= 5.5
-                    && fy <= 16.5
-                    && fx >= 17.5 - (fy - 5.5) * 0.72
-                    && fx <= 22.8 - (fy - 5.5) * 0.55)
-                    || (fy >= 14.0 && fy <= 17.2 && fx >= 10.0 && fx <= 22.0)
-                    || (fy >= 15.5
-                        && fy <= 26.5
-                        && fx >= 14.8 - (fy - 15.5) * 0.55
-                        && fx <= 20.0 - (fy - 15.5) * 0.72);
-                let (rgb, a) = if in_bolt {
-                    (bolt_rgb, 255)
-                } else if r >= 12.6 {
-                    (ring_rgb, 255)
-                } else {
-                    ([18, 18, 22], 255)
-                };
-                rgba[idx] = rgb[0];
-                rgba[idx + 1] = rgb[1];
-                rgba[idx + 2] = rgb[2];
-                rgba[idx + 3] = a;
+    if let Some([dr, dg, db]) = status_dot_rgb {
+        let cx = 25.0f32;
+        let cy = 25.0f32;
+        for y in 18..H {
+            for x in 18..W {
+                let dx = x as f32 - cx;
+                let dy = y as f32 - cy;
+                let dist = (dx * dx + dy * dy).sqrt();
+                let idx = ((y * W + x) * 4) as usize;
+                if dist <= 4.1 {
+                    rgba[idx] = dr;
+                    rgba[idx + 1] = dg;
+                    rgba[idx + 2] = db;
+                    rgba[idx + 3] = 255;
+                } else if dist <= 5.8 {
+                    rgba[idx] = 10;
+                    rgba[idx + 1] = 10;
+                    rgba[idx + 2] = 14;
+                    rgba[idx + 3] = 240;
+                }
             }
         }
     }
@@ -170,28 +164,28 @@ fn run_tray_thread(
     #[cfg(not(windows))]
     let tid = 0u32;
 
-    let icon_green = match build_tray_icon([48, 209, 88], [255, 214, 10]) {
+    let icon_green = match build_tray_icon(Some([48, 209, 88])) {
         Ok(i) => i,
         Err(e) => {
             let _ = ready_tx.send(Err(e));
             return;
         }
     };
-    let icon_amber = match build_tray_icon([255, 159, 10], [255, 214, 10]) {
+    let icon_amber = match build_tray_icon(Some([255, 159, 10])) {
         Ok(i) => i,
         Err(e) => {
             let _ = ready_tx.send(Err(e));
             return;
         }
     };
-    let icon_red = match build_tray_icon([255, 69, 58], [255, 255, 255]) {
+    let icon_red = match build_tray_icon(Some([255, 69, 58])) {
         Ok(i) => i,
         Err(e) => {
             let _ = ready_tx.send(Err(e));
             return;
         }
     };
-    let icon_gray = match build_tray_icon([124, 124, 132], [210, 210, 216]) {
+    let icon_gray = match build_tray_icon(None) {
         Ok(i) => i,
         Err(e) => {
             let _ = ready_tx.send(Err(e));

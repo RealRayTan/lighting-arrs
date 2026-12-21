@@ -1,6 +1,10 @@
-# LightingArrs ⚡
+<p align="center">
+  <img src="./crates/lighting-arrs/assets/icons/icon-256.png" width="96" height="96" alt="LightingArrs Logo" />
+</p>
 
-**给 Windows 影音党准备的「私人 Apple TV 影院 + 一键 4K 蓝光原盘下载器」**
+<h1 align="center">LightingArrs</h1>
+
+<p align="center"><strong>给 Windows 影音党准备的「私人 Apple TV 影院 + 一键 4K 蓝光原盘下载器」</strong></p>
 
 [![Release: v1.0.0](https://img.shields.io/badge/Release-v1.0.0-ffffff?style=flat-square)](https://github.com/RealRayTan/lighting-arrs/releases)
 [![Binary: ~4.3 MB](https://img.shields.io/badge/Single%20EXE-~4.3%20MB-30d158?style=flat-square)](#实测性能与体积)
@@ -70,10 +74,10 @@
 ## 五、怎么上手使用？
 
 ### 1. 准备便携引擎目录
-将官方便携版 **Prowlarr** 与 **qBittorrent**（开启 `profile` 便携模式，可参考 [templates/qbittorrent.ini.template](./templates/qbittorrent.ini.template)）放入同一个目录，例如 `D:\MediaStack`：
+将官方便携版 **Prowlarr** 与 **qBittorrent**（开启 `profile` 便携模式，可参考 [templates/qbittorrent.ini.template](./templates/qbittorrent.ini.template)）放入同一个目录，例如 `D:\LightingArrs`：
 
 ```text
-D:\MediaStack\
+D:\LightingArrs\
 ├── lighting-arrs.exe          # 本项目编译出的单文件主程序
 ├── lighting-arrs.json         # 首次在网页设置保存后自动生成
 ├── apps\

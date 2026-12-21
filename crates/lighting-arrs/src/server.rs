@@ -26,6 +26,7 @@ use crate::tray_win32::TrayHandle;
 const INDEX_HTML: &str = include_str!("../web/index.html");
 const APP_CSS: &str = include_str!("../web/app.css");
 const APP_JS: &str = include_str!("../web/app.js");
+const ICON_PNG: &[u8] = include_bytes!("../assets/icons/icon-256.png");
 
 pub struct AppState {
     pub supervisor: Arc<Supervisor>,
@@ -50,6 +51,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/", get(serve_index))
         .route("/app.css", get(serve_css))
         .route("/app.js", get(serve_js))
+        .route("/icon.png", get(serve_icon))
         .route("/api/status", get(api_status))
         .route("/api/settings", post(api_save_settings))
         .route("/api/autostart", post(api_toggle_autostart))
@@ -166,6 +168,17 @@ async fn serve_js() -> Response {
             "application/javascript; charset=utf-8",
         )],
         APP_JS,
+    )
+        .into_response()
+}
+
+async fn serve_icon() -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        ICON_PNG,
     )
         .into_response()
 }
