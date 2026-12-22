@@ -5,7 +5,7 @@
 <h1 align="center">LightingArrs</h1>
 
 <p align="center">
-  <strong>Windows 轻量级自托管媒体控制台 &amp; 本地服务按需休眠编排器</strong>
+  <strong>Windows 轻量本地媒体控制台</strong>
 </p>
 
 <p align="center">
@@ -19,27 +19,28 @@
 
 ## 这是什么？
 
-`LightingArrs` 是一个用纯 Rust 编写的 Windows 单文件本地控制台（约 **4.6 MB**，零 Docker / 零 Electron / 零 WebView2）。它用一套 **Apple TV 液态玻璃风格的暗夜 WebUI**，将 **TMDB 影视元数据浏览**、**本地 Prowlarr 索引聚合与音画规格评分**、以及 **本地 qBittorrent 任务队列** 统一整合到同一个入口，并联动本地 **Jellyfin / Plex / Kodi** 媒体库。
+`LightingArrs` 是一个纯 Rust 写的 Windows 单文件本地控制台（约 **4.6 MB**，不用装 Docker，也不套 Electron / WebView2）。
+
+它用一个仿 Apple TV 风格的暗色网页界面，把 **TMDB 影视信息浏览**、本机 **Prowlarr** 索引管理与 **qBittorrent** 任务队列整合到同一个入口，并能直接联动本机的 **Jellyfin / Plex / Kodi** 媒体库。不用在多个本地端口间来回切换，也不用让这些后台工具全天挂着占内存。
 
 ## 核心特点
 
-- **极致轻量与按需休眠**：基于 Win32 Job Object + IOCP 守护，平时后台仅常驻约 **2–12 MB** 内存（0 显存）；仅在检索或调度任务时自动冷唤醒 `Prowlarr` / `qBittorrent`，闲置后自动进入休眠状态释放内存。
-- **开箱便携引导与网卡防护**：内置便携引擎一键部署向导（自动拉取并初始化 `Prowlarr`、`qBittorrent` 与 Posix DiskIO / 防 PCDN 限速配置），并基于 Windows IP Helper 自动识别物理宽带网卡与代理 TUN 虚拟网卡，支持一键绑定防 BT 漏流。
-- **影院级流体动效体验**：双层预加载 Hero 叠化、卡片→详情共享元素变形、3D 指针轻视差、液态滑动导航药丸、边缘流光焦点与 SSE 实时日志流，零外部前端依赖。
-- **家庭影院音画规格评分**：自动识别并高亮 `4K / REMUX / Dolby Vision / TrueHD Atmos` 等音画规格，对部分新款 OLED 电视不支持直通的纯 DTS 音轨自动降权（含双音轨豁免）。
-- **传统多网页流程 vs LightingArrs**：告别在多个本地 WebUI 端口间反复切换、手动核对音画规格以及后台多个服务全天候常驻占内存的痛点；浏览器用完关闭标签页即归 `0 MB` UI 占用。
+- **用时启动，闲置自动休眠**：平时后台只占约 **2–12 MB** 内存（不占显存）。只在需要操作时才自动唤醒本机 `Prowlarr` 和 `qBittorrent`，闲置一段时间后自动停止释放内存；关掉浏览器标签页，界面本身占用的内存也会归零。
+- **一键初始化与网卡绑定**：如果目录里还没有本机组件，可在界面里一键拉取官方便携版 `Prowlarr` / `qBittorrent` 并写入基础配置（含磁盘 I/O 与限速项）。程序还能自动区分物理网卡与代理虚拟网卡（TUN），支持一键将本地客户端绑定到物理网卡，避免直连流量误走代理。
+- **家庭影院音画规格筛选**：自动识别并标注 `4K / REMUX / Dolby Vision / TrueHD Atmos` 等常见音视频规格；针对部分新款 OLED 电视无法直通的纯 DTS 音轨自动降低排序优先级（含多音轨文件豁免）。
+- **开箱即用的暗色网页界面**：单文件内置全部前端文件，无外部网络依赖；支持平滑的页面过渡动画、`/` 快捷检索和实时运行日志查看，打开浏览器就能用。
 
 ## 快速开始
 
-1. 从 [Releases](https://github.com/RealRayTan/lighting-arrs/releases) 下载 `lighting-arrs.exe`，放入任意便携目录（如 `D:\LightingArrs`）双击运行；如尚未放置 `apps\prowlarr` 与 `apps\qbittorrent`，可直接在 **引擎休眠** 页一键自动部署并初始化配置；
-2. 浏览器自动打开 `http://127.0.0.1:7860`，将鼠标移至屏幕最左边缘（或点击左上角悬浮药丸）展开侧边栏 → **设置**：
-   - 填入你自己的 **TMDB API Key**（兼容 v3 Key 与 v4 Token）
-   - 设置本地电影 / 剧集归档目录与闲置自动休眠时间
-3. 在 **引擎休眠** 页可一键唤醒并打开本机 Prowlarr / qBittorrent / Jellyfin 原版管理界面。如本机使用 Mihomo / Clash 代理，可参考 [docs/proxy-routing-example.yaml](./docs/proxy-routing-example.yaml) 分流。
+1. 前往 [Releases](https://github.com/RealRayTan/lighting-arrs/releases) 下载 `lighting-arrs.exe`，放到任意文件夹（如 `D:\LightingArrs`）双击运行。
+2. 浏览器会自动打开 `http://127.0.0.1:7860`。将鼠标移到屏幕最左边缘（或点击左上角按钮）展开侧边栏：
+   - 进入 **设置**，填入你自己的 **TMDB API Key**（v3 Key 和 v4 Token 都支持），设好本地媒体归档目录和闲置休眠时间；
+   - 如果尚未放置 `apps\prowlarr` 和 `apps\qbittorrent`，可在 **引擎休眠** 页一键初始化本地组件。
+3. 在 **引擎休眠** 页也可以随时唤醒并打开本机 Prowlarr / qBittorrent / Jellyfin 的原版管理界面。如果电脑开启了 Mihomo / Clash 代理，可参考 [docs/proxy-routing-example.yaml](./docs/proxy-routing-example.yaml) 配置分流规则。
 
 ## 免责声明
 
-本项目仅提供面向合法自建媒体库的开源本地服务编排、元数据展示与客户端控制界面，**不包含、不内置、不分发任何版权内容或第三方索引站地址**。用户应自行确保所接入的服务与管理的内容符合所在地法律法规。
+本项目仅是一个面向个人自建媒体库的开源本地管理工具与前端控制界面，**不包含、不内置、也不分发任何版权内容或第三方索引站地址**。请自行确保所接入的本地服务与管理的媒体内容符合当地法律法规。
 
 ## License
 
