@@ -1,12 +1,11 @@
 //! Windows IP Helper physical NIC discovery & qBittorrent anti-TUN leak binding.
 
-use std::time::Duration;
-
 use serde::{Deserialize, Serialize};
 
 use crate::download_engine::qbittorrent::{
-    read_qb_bound_interface, sync_qb_interface, sync_qb_upload_limit,
+    qb_apply_upload_limit, qb_bind_interface_adapter, read_qb_bound_interface,
 };
+use crate::download_engine::DownloadEngineKind;
 use crate::state::LightingConfig;
 
 const VIRTUAL_NIC_PATTERNS: [&str; 16] = [
@@ -99,7 +98,15 @@ pub fn recommend_physical_nic() -> Option<NetworkAdapterInfo> {
 /// Produces a combined audit snapshot for the UI & preflight warnings.
 pub fn audit_network_state(cfg: Option<&LightingConfig>) -> NetworkAuditSnapshot {
     let adapters = list_network_adapters();
-    let bound_interface = cfg.and_then(read_qb_bound_interface);
+    let bound_interface = cfg.and_then(|c| match c.download_engine {
+        DownloadEngineKind::EmbeddedRqbit => c
+            .bound_nic
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from),
+        DownloadEngineKind::Qbittorrent => read_qb_bound_interface(c),
+    });
     let recommended_interface = adapters
         .iter()
         .find(|a| a.recommended)
@@ -125,12 +132,28 @@ pub fn audit_network_state(cfg: Option<&LightingConfig>) -> NetworkAuditSnapshot
     }
 }
 
-#[derive(Debug, Deserialize)]
-struct QbNetInterface {
-    #[serde(default)]
-    name: String,
-    #[serde(default)]
-    value: String,
+/// Resolves the requested (or auto-recommended physical) active network adapter.
+pub fn resolve_target_adapter(
+    requested_name_or_id: Option<&str>,
+) -> Result<NetworkAdapterInfo, String> {
+    let adapters = list_network_adapters();
+    match requested_name_or_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(req) => adapters
+            .into_iter()
+            .find(|a| {
+                a.friendly_name == req
+                    || a.friendly_name.eq_ignore_ascii_case(req)
+                    || a.id.eq_ignore_ascii_case(req)
+            })
+            .ok_or_else(|| format!("未找到活动网卡: {req}")),
+        None => adapters
+            .into_iter()
+            .find(|a| a.recommended && !a.is_virtual)
+            .ok_or_else(|| "未检测到可用的活动物理宽带网卡".to_string()),
+    }
 }
 
 /// Pushes `up_limit` live to a running qBittorrent instance (best-effort; also synced to INI).
@@ -138,27 +161,7 @@ pub async fn apply_qb_live_upload_limit(
     http: &reqwest::Client,
     cfg: &LightingConfig,
 ) -> Result<(), String> {
-    let _ = sync_qb_upload_limit(cfg);
-    let base = format!("http://127.0.0.1:{}", cfg.ports.qbittorrent);
-    let bytes = u64::from(cfg.upload_limit_kb).saturating_mul(1024);
-    let payload = serde_json::json!({ "up_limit": bytes }).to_string();
-
-    let resp = http
-        .post(format!("{base}/api/v2/app/setPreferences"))
-        .form(&[("json", payload)])
-        .timeout(Duration::from_secs(2))
-        .send()
-        .await
-        .map_err(|e| format!("qBittorrent 在线更新限速跳过: {e}"))?;
-
-    if resp.status().is_success() {
-        Ok(())
-    } else {
-        Err(format!(
-            "qBittorrent setPreferences 返回 HTTP {}",
-            resp.status()
-        ))
-    }
+    qb_apply_upload_limit(http, cfg).await
 }
 
 /// Binds qBittorrent to the specified (or auto-recommended) physical NIC in `qBittorrent.ini`,
@@ -168,66 +171,8 @@ pub async fn bind_qb_to_interface(
     cfg: &LightingConfig,
     requested_name_or_id: Option<&str>,
 ) -> Result<String, String> {
-    let adapters = list_network_adapters();
-    let target = match requested_name_or_id
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        Some(req) => adapters
-            .into_iter()
-            .find(|a| a.friendly_name.eq_ignore_ascii_case(req) || a.id.eq_ignore_ascii_case(req))
-            .ok_or_else(|| format!("未找到活动网卡: {req}"))?,
-        None => adapters
-            .into_iter()
-            .find(|a| a.recommended && !a.is_virtual)
-            .ok_or_else(|| "未检测到可用的活动物理宽带网卡".to_string())?,
-    };
-
-    sync_qb_interface(cfg, &target.id, &target.friendly_name)?;
-
-    // Best-effort hot apply if qBittorrent is currently online
-    let base = format!("http://127.0.0.1:{}", cfg.ports.qbittorrent);
-    let mut applied_live = false;
-    if let Ok(resp) = http
-        .get(format!("{base}/api/v2/app/networkInterfaceList"))
-        .timeout(Duration::from_secs(2))
-        .send()
-        .await
-    {
-        if let Ok(ifaces) = resp.json::<Vec<QbNetInterface>>().await {
-            if let Some(matched) = ifaces.iter().find(|i| {
-                i.name.eq_ignore_ascii_case(&target.friendly_name)
-                    || i.value.eq_ignore_ascii_case(&target.id)
-            }) {
-                let prefs = serde_json::json!({
-                    "current_network_interface": matched.value,
-                    "current_network_interface_name": matched.name,
-                })
-                .to_string();
-                if let Ok(set_resp) = http
-                    .post(format!("{base}/api/v2/app/setPreferences"))
-                    .form(&[("json", prefs)])
-                    .timeout(Duration::from_secs(2))
-                    .send()
-                    .await
-                {
-                    applied_live = set_resp.status().is_success();
-                }
-            }
-        }
-    }
-
-    if applied_live {
-        Ok(format!(
-            "已将 qBittorrent 绑定至物理网卡「{}」并热生效。",
-            target.friendly_name
-        ))
-    } else {
-        Ok(format!(
-            "已将物理网卡「{}」写入 qBittorrent.ini，下次唤醒 qBittorrent 自动生效。",
-            target.friendly_name
-        ))
-    }
+    let target = resolve_target_adapter(requested_name_or_id)?;
+    qb_bind_interface_adapter(http, cfg, &target).await
 }
 
 #[cfg(windows)]

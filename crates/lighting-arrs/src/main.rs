@@ -11,8 +11,9 @@ use std::sync::Arc;
 
 use lighting_arrs_core::{
     discover_install_dir, has_minimized_flag, is_autostart_enabled, parse_cli_install_dir,
-    save_install_dir_pointer, set_autostart_enabled, BootstrapManager, LightingConfig, LogLine,
-    ServiceId, ServiceStatus, SingleInstance, SingleInstanceResult, Supervisor, SupervisorSink,
+    save_install_dir_pointer, set_autostart_enabled, BootstrapManager, DownloadBackendManager,
+    DownloadEngineKind, LightingConfig, LogLine, ServiceId, ServiceStatus, SingleInstance,
+    SingleInstanceResult, Supervisor, SupervisorSink,
 };
 use tokio::sync::{Notify, RwLock};
 use tracing::{error, info, warn};
@@ -128,8 +129,26 @@ async fn main() {
     let ui_url = format!("http://127.0.0.1:{bound_port}");
     info!(url = %ui_url, "LightingArrs local cinema server listening");
 
+    let download_backend = Arc::new(DownloadBackendManager::new(
+        supervisor.http_client().clone(),
+    ));
+    {
+        let sup_for_logs = Arc::clone(&supervisor);
+        let rt_handle = tokio::runtime::Handle::current();
+        download_backend
+            .set_log_sink(Arc::new(move |stream, line| {
+                let sup = Arc::clone(&sup_for_logs);
+                rt_handle.spawn(async move {
+                    sup.push_external_log(ServiceId::Qbittorrent, stream, line)
+                        .await;
+                });
+            }))
+            .await;
+    }
+
     let state = Arc::new(AppState {
         supervisor: supervisor.clone(),
+        download_backend: download_backend.clone(),
         tmdb: Arc::new(TmdbClient::new()),
         bootstrap: Arc::new(BootstrapManager::new()),
         tray: Some(tray.clone()),
@@ -181,14 +200,22 @@ async fn main() {
                         state.touch_prowlarr().await;
                         state.touch_qb().await;
                         let sup = supervisor.clone();
+                        let backend = download_backend.clone();
                         tokio::spawn(async move {
                             let _ = sup.start_all().await;
+                            if let Some(cfg) = sup.get_config().await {
+                                if cfg.download_engine == DownloadEngineKind::EmbeddedRqbit {
+                                    let _ = backend.wake(&cfg).await;
+                                }
+                            }
                         });
                     }
                     TrayCommand::StopAll => {
                         let sup = supervisor.clone();
+                        let backend = download_backend.clone();
                         tokio::spawn(async move {
                             let _ = sup.stop_all().await;
+                            let _ = backend.stop_embedded().await;
                         });
                     }
                     TrayCommand::OpenWebUi(target) => {
@@ -225,6 +252,7 @@ async fn main() {
     }
 
     // Graceful shutdown sequence
+    let _ = download_backend.stop_embedded().await;
     let _ = supervisor.stop_all().await;
     shutdown_signal.notify_waiters();
     let _ = server_handle.await;

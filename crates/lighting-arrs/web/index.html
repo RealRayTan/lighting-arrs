@@ -190,7 +190,7 @@
       <div class="page-shell">
         <div class="page-header">
           <div>
-            <div class="eyebrow">PROWLARR AGGREGATOR · LG OLED C5</div>
+            <div class="eyebrow">PROWLARR AGGREGATOR · 4K &amp; 国内火种优先</div>
             <h1 id="search-heading" class="page-title" tabindex="-1">蓝光片源直搜</h1>
           </div>
           <div class="filter-group sliding-group" id="search-cat-group">
@@ -213,6 +213,7 @@
           </div>
           <div class="search-subbar">
             <div class="filter-pills-row">
+              <button type="button" class="filter-pill" id="filter-speed-sort" data-on="true">实时速度优先</button>
               <button type="button" class="filter-pill" id="filter-magnet-only" data-on="false">仅磁力</button>
               <button type="button" class="filter-pill" id="filter-4k-only" data-on="false">仅 4K</button>
               <button type="button" class="filter-pill" id="filter-c5-only" data-on="false">隐藏纯 DTS</button>
@@ -233,8 +234,15 @@
       <div class="page-shell">
         <div class="page-header">
           <div>
-            <div class="eyebrow">QBITTORRENT · DIRECT TO MEDIA LIBRARY</div>
-            <h1 id="downloads-heading" class="page-title" tabindex="-1">下载队列</h1>
+            <div class="eyebrow" id="dl-eyebrow">EMBEDDED RQBIT · DIRECT TO MEDIA LIBRARY</div>
+            <div class="dl-title-row">
+              <h1 id="downloads-heading" class="page-title" tabindex="-1">下载队列</h1>
+              <button type="button" class="health-pill" id="dl-health-pill" aria-expanded="false" title="查看引擎健康诊断">
+                <span class="dot" id="dl-health-dot"></span>
+                <span id="dl-health-text">正在检测引擎状态...</span>
+                <span class="health-caret" aria-hidden="true">▾</span>
+              </button>
+            </div>
           </div>
           <div class="header-btns">
             <button type="button" class="btn btn-glass btn-sm" id="dl-refresh-btn">刷新</button>
@@ -243,22 +251,58 @@
           </div>
         </div>
 
-        <div class="stats-strip">
+        <!-- Expandable Health Verdict Diagnostic Panel -->
+        <div class="glass-plate health-popover" id="dl-health-popover" hidden>
+          <div class="health-pop-head">
+            <span class="health-pop-title">引擎实时网络与健康诊断</span>
+            <button type="button" class="btn btn-ghost btn-sm" id="dl-health-close">收起 ✕</button>
+          </div>
+          <div class="health-checks-grid" id="dl-health-checks"></div>
+        </div>
+
+        <div class="dl-hero-grid">
           <div class="stat-card glass-plate">
             <div class="stat-label">实时下行</div>
             <div class="stat-value" id="stat-down">0 B/s</div>
+            <div class="stat-sub" id="stat-down-sub">等待任务接入</div>
           </div>
           <div class="stat-card glass-plate">
             <div class="stat-label">实时上行（防 PCDN 上限 <span id="stat-up-cap">500</span> KB/s）</div>
             <div class="stat-value" id="stat-up">0 B/s</div>
+            <div class="stat-sub" id="stat-count">深度休眠</div>
           </div>
-          <div class="stat-card glass-plate">
-            <div class="stat-label">队列状态</div>
-            <div class="stat-value" id="stat-count">深度休眠</div>
+          <div class="stat-card glass-plate tablo-card">
+            <div class="tablo-head">
+              <span class="stat-label">实时速率脉冲</span>
+              <span class="tablo-peak" id="tablo-peak">峰值 0 B/s</span>
+            </div>
+            <div class="tablo-bars" id="tablo-bars" aria-label="近 90 秒下行速率脉冲图"></div>
+            <div class="tablo-events" id="tablo-events">
+              <span>● 等待采样</span>
+            </div>
           </div>
         </div>
 
         <div id="downloads-list" class="queue-list"></div>
+
+        <!-- Compact Global Status Bar + Quick Upload Limit Switcher -->
+        <footer class="glass-plate dl-status-bar" id="dl-status-bar" aria-label="引擎状态栏">
+          <div class="status-bar-metrics" id="dl-status-metrics">
+            <span class="sb-item"><span class="dot" id="sb-nic-dot"></span><span id="sb-nic-text">NIC: 检测中</span></span>
+            <span class="sb-item" id="sb-mse-text">MSE/PE: Prefer</span>
+            <span class="sb-item" id="sb-dht-text">DHT: 0</span>
+            <span class="sb-item" id="sb-peers-text">节点: 0 活跃</span>
+            <span class="sb-disks" id="sb-disks"></span>
+          </div>
+          <div class="status-bar-caps" id="dl-cap-group" aria-label="快捷切换上行限速">
+            <span class="sb-cap-label">上传上限</span>
+            <button type="button" class="sb-cap-btn" data-cap-kb="500">500K</button>
+            <button type="button" class="sb-cap-btn" data-cap-kb="1024">1M</button>
+            <button type="button" class="sb-cap-btn" data-cap-kb="2048">2M</button>
+            <button type="button" class="sb-cap-btn" data-cap-kb="3072">3M</button>
+            <button type="button" class="sb-cap-btn" data-cap-kb="0">不限</button>
+          </div>
+        </footer>
       </div>
     </section>
 
@@ -283,8 +327,8 @@
           <div class="bootstrap-head">
             <div>
               <div class="eyebrow">PORTABLE ENGINE BOOTSTRAPPER</div>
-              <h2 class="bootstrap-title">一键部署便携版 Prowlarr &amp; qBittorrent</h2>
-              <p class="bootstrap-sub">自动拉取官方便携包、零污染解包并渲染 Posix IO + 防 PCDN 限速配置。</p>
+              <h2 class="bootstrap-title" id="bootstrap-title">一键部署便携版 Prowlarr</h2>
+              <p class="bootstrap-sub" id="bootstrap-sub">当前采用内置 BT 引擎（librqbit，零外部进程），一键部署仅拉取 Prowlarr 索引器并自动检测物理网卡。</p>
             </div>
             <div class="bootstrap-pills" id="bootstrap-pills"></div>
           </div>
@@ -309,7 +353,7 @@
           <div class="nic-head">
             <div>
               <div class="eyebrow">WINDOWS IP HELPER · ANTI-TUN LEAK GUARD</div>
-              <h2 class="bootstrap-title">物理宽带网卡绑定（qBittorrent 直连保护）</h2>
+              <h2 class="bootstrap-title" id="nic-panel-title">物理宽带网卡绑定（防 TUN 代理泄漏）</h2>
             </div>
             <div class="header-btns">
               <button type="button" class="btn btn-ghost btn-sm" id="nic-refresh-btn">重新扫描</button>
@@ -325,7 +369,7 @@
             <div class="log-tabs sliding-group" id="log-tabs-group">
               <div class="sliding-pill chip-pill" aria-hidden="true"></div>
               <button type="button" class="chip active" data-log="prowlarr">Prowlarr 日志</button>
-              <button type="button" class="chip" data-log="qbittorrent">qBittorrent 日志</button>
+              <button type="button" class="chip" data-log="qbittorrent" id="log-tab-dl">下载引擎日志</button>
             </div>
             <div class="header-btns">
               <span class="sse-pill" id="sse-live-badge"><span class="dot ok"></span>实时流</span>
@@ -349,7 +393,7 @@
         <input
           type="search"
           id="spotlight-input"
-          placeholder="搜索片名、导演、演员，或直接输入 HBO / Apple TV / A24 / Disney..."
+          placeholder="搜索片名、导演、演员，或输入 > 快捷控制队列、限速与引擎..."
           autocomplete="off"
         />
         <button type="button" class="btn btn-ghost btn-sm" id="spotlight-direct-btn">直搜种子</button>
@@ -395,18 +439,35 @@
 
         <div class="field-row-2">
           <label class="field">
-            <span class="field-label">电影直落目录（qB movies 分类）</span>
-            <input type="text" id="set-movies-dir" class="field-input" placeholder="D:\电影" />
+            <span class="field-label">下载引擎</span>
+            <select id="set-download-engine" class="field-input">
+              <option value="embeddedRqbit">内置纯 Rust 引擎（librqbit · 零外部进程 · 推荐）</option>
+              <option value="qbittorrent">qBittorrent 便携静默版（libtorrent 2.0 备选）</option>
+            </select>
           </label>
           <label class="field">
-            <span class="field-label">剧集直落目录（qB tv 分类）</span>
-            <input type="text" id="set-tv-dir" class="field-input" placeholder="D:\电视剧" />
+            <span class="field-label">Jellyfin API Key（可选 · 下完入库后自动刷新海报）</span>
+            <input type="password" id="set-jellyfin-key" class="field-input" placeholder="留空保持当前 Key；输入 __CLEAR__ 清除" autocomplete="off" />
+            <span class="field-hint" id="set-jellyfin-status">未配置（可在 Jellyfin 控制台 → API 密钥创建）</span>
           </label>
         </div>
 
         <div class="field-row-2">
           <label class="field">
-            <span class="field-label">引擎目录（含 apps\prowlarr 与 qbittorrent）</span>
+            <span class="field-label">电影入库目录（movies 分类）</span>
+            <input type="text" id="set-movies-dir" class="field-input" placeholder="D:\电影" />
+          </label>
+          <label class="field">
+            <span class="field-label">剧集入库目录（tv 分类）</span>
+            <input type="text" id="set-tv-dir" class="field-input" placeholder="D:\电视剧" />
+          </label>
+        </div>
+        <div class="field-hint" style="margin-top:-8px">提示：将引擎下载目录与电影/剧集影库放在同一分区可秒级原子入库；跨分区会自动安全复制校验后入库。</div>
+        <div class="disk-meters" id="set-disk-meters" hidden></div>
+
+        <div class="field-row-2">
+          <label class="field">
+            <span class="field-label">引擎目录（含 apps\prowlarr 与 config\rqbit）</span>
             <input type="text" id="set-install-dir" class="field-input" placeholder="D:\LightingArrs" />
           </label>
           <label class="field">
@@ -416,8 +477,8 @@
         </div>
 
         <label class="field">
-          <span class="field-label">防 PCDN 全局上传限速（KB/s，0 表示不限速；保存即同步 qBittorrent）</span>
-          <input type="number" id="set-upload-limit" class="field-input" min="0" max="100000" value="500" />
+          <span class="field-label">防 PCDN 全局上传限速（KB/s，0 表示不限速；保存即热生效）</span>
+          <input type="number" id="set-upload-limit" class="field-input" min="0" max="100000" value="2048" />
         </label>
 
         <div class="settings-switch-row">

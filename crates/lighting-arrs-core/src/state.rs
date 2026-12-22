@@ -42,6 +42,14 @@ impl ServiceId {
         }
     }
 
+    pub fn display_name_for(self, engine: DownloadEngineKind) -> &'static str {
+        match (self, engine) {
+            (ServiceId::Qbittorrent, DownloadEngineKind::EmbeddedRqbit) => "内置 BT 引擎",
+            (ServiceId::Qbittorrent, DownloadEngineKind::Qbittorrent) => "qBittorrent",
+            (ServiceId::Prowlarr, _) => "Prowlarr",
+        }
+    }
+
     pub fn as_completion_key(self) -> usize {
         match self {
             ServiceId::Qbittorrent => 1,
@@ -117,10 +125,16 @@ pub struct StackSnapshot {
     pub ui_port: u16,
     pub idle_sleep_mins: u64,
     pub has_tmdb_key: bool,
+    #[serde(default)]
+    pub has_jellyfin_key: bool,
+    #[serde(default)]
+    pub download_engine: DownloadEngineKind,
     pub movies_dir: String,
     pub tv_dir: String,
     #[serde(rename = "uploadLimitKB")]
     pub upload_limit_kb: u32,
+    #[serde(default)]
+    pub disk: crate::disk_space::DiskSpaceSummary,
     pub warnings: Vec<String>,
     pub services: Vec<ServiceStatus>,
 }
@@ -190,7 +204,7 @@ fn default_tv_profile() -> String {
     "lg-c5".to_string()
 }
 fn default_upload_limit() -> u32 {
-    500
+    2048
 }
 fn default_dotnet_heap_mb() -> u64 {
     256
@@ -229,6 +243,10 @@ pub struct LightingConfig {
     pub downloads_dir: Option<PathBuf>,
     #[serde(default)]
     pub download_engine: DownloadEngineKind,
+    #[serde(default)]
+    pub bound_nic: Option<String>,
+    #[serde(default)]
+    pub jellyfin_api_key: String,
     #[serde(default = "default_dotnet_heap_mb")]
     pub dotnet_heap_hard_limit_mb: u64,
     #[serde(flatten)]
@@ -280,6 +298,8 @@ impl LightingConfig {
             config_dir: None,
             downloads_dir: None,
             download_engine: DownloadEngineKind::default(),
+            bound_nic: None,
+            jellyfin_api_key: String::new(),
             dotnet_heap_hard_limit_mb: default_dotnet_heap_mb(),
             extra: BTreeMap::new(),
         }
@@ -360,6 +380,21 @@ impl LightingConfig {
             .join("qbittorrent")
             .join("qbittorrent.exe")
             .is_file()
+    }
+
+    pub fn is_download_engine_ready(&self) -> bool {
+        match self.download_engine {
+            DownloadEngineKind::EmbeddedRqbit => true,
+            DownloadEngineKind::Qbittorrent => self.is_qb_installed(),
+        }
+    }
+
+    pub fn resolve_rqbit_config_dir(&self) -> PathBuf {
+        self.resolve_config_dir().join("rqbit")
+    }
+
+    pub fn resolve_incomplete_dir(&self) -> PathBuf {
+        self.resolve_downloads_dir().join("incomplete")
     }
 }
 

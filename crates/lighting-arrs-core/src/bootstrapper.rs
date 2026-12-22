@@ -10,6 +10,7 @@ use tokio::sync::RwLock;
 use crate::download_engine::qbittorrent::{
     qbittorrent_ini_path, sync_qb_categories, sync_qb_interface,
 };
+use crate::download_engine::DownloadEngineKind;
 use crate::net_tuner::recommend_physical_nic;
 use crate::state::LightingConfig;
 
@@ -211,11 +212,11 @@ fn copy_dir_contents(src: &Path, dst: &Path) -> Result<(), String> {
 /// Downloads and unpacks missing portable engines (`Prowlarr`, `qBittorrent`) and initializes `qBittorrent.ini`.
 pub async fn run_bootstrap_install(
     manager: Arc<BootstrapManager>,
-    cfg: LightingConfig,
+    mut cfg: LightingConfig,
     install_prowlarr: bool,
     install_qb: bool,
 ) {
-    let result = run_bootstrap_inner(&manager, &cfg, install_prowlarr, install_qb).await;
+    let result = run_bootstrap_inner(&manager, &mut cfg, install_prowlarr, install_qb).await;
     match result {
         Ok(summary) => manager.finish_ok(summary).await,
         Err(err) => manager.finish_err(err).await,
@@ -224,13 +225,16 @@ pub async fn run_bootstrap_install(
 
 async fn run_bootstrap_inner(
     manager: &BootstrapManager,
-    cfg: &LightingConfig,
+    cfg: &mut LightingConfig,
     install_prowlarr: bool,
     install_qb: bool,
 ) -> Result<String, String> {
+    let use_embedded = cfg.download_engine == DownloadEngineKind::EmbeddedRqbit;
+    let effective_install_qb = install_qb && !use_embedded;
+
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(180))
-        .user_agent("LightingArrs/1.1")
+        .user_agent("LightingArrs/1.2")
         .build()
         .map_err(|e| format!("初始化下载客户端失败: {e}"))?;
 
@@ -242,17 +246,23 @@ async fn run_bootstrap_inner(
             format!("初始化便携目录 {}", cfg.install_dir.display()),
         )
         .await;
-    for dir in [
+    let mut dirs = vec![
         cfg.install_dir.clone(),
         cfg.apps_dir().join("prowlarr"),
-        cfg.apps_dir()
-            .join("qbittorrent")
-            .join("profile")
-            .join("qBittorrent")
-            .join("config"),
         cfg.resolve_config_dir().join("prowlarr"),
-        cfg.resolve_downloads_dir().join("incomplete"),
-    ] {
+        cfg.resolve_rqbit_config_dir(),
+        cfg.resolve_incomplete_dir(),
+    ];
+    if effective_install_qb {
+        dirs.push(
+            cfg.apps_dir()
+                .join("qbittorrent")
+                .join("profile")
+                .join("qBittorrent")
+                .join("config"),
+        );
+    }
+    for dir in dirs {
         std::fs::create_dir_all(&dir)
             .map_err(|e| format!("创建目录 {} 失败: {e}", dir.display()))?;
     }
@@ -325,8 +335,16 @@ async fn run_bootstrap_inner(
                 .await;
         }
 
-        // 3. qBittorrent portable extraction via official 7zr.exe
-        if install_qb && !cfg.is_qb_installed() {
+        // 3. External qBittorrent portable extraction via 7zr.exe (skipped in EmbeddedRqbit mode)
+        if use_embedded {
+            manager
+                .update(
+                    78,
+                    "跳过外置下载器",
+                    "当前使用内置 BT 引擎（librqbit），无需下载 7zr.exe 与 qBittorrent。",
+                )
+                .await;
+        } else if effective_install_qb && !cfg.is_qb_installed() {
             let seven_z = tmp_root.join("7zr.exe");
             manager
                 .update(60, "部署 qBittorrent", "正在拉取临时解包工具 7zr.exe ...")
@@ -372,26 +390,53 @@ async fn run_bootstrap_inner(
                 .await;
         }
 
-        // 4. Initialize qBittorrent.ini, categories & physical NIC binding
-        manager
-            .update(
-                92,
-                "写入便携调优配置",
-                "正在初始化 qBittorrent.ini、分类目录与物理网卡...",
-            )
-            .await;
-        let created_ini = ensure_qb_ini_initialized(cfg)?;
-        let _ = sync_qb_categories(cfg);
-        if created_ini {
-            if let Some(nic) = recommend_physical_nic() {
-                let _ = sync_qb_interface(cfg, &nic.id, &nic.friendly_name);
+        // 4. Initialize engine tuning & physical NIC binding
+        if use_embedded {
+            manager
+                .update(
+                    92,
+                    "写入内置引擎配置",
+                    "正在自动检测推荐物理网卡并保存配置...",
+                )
+                .await;
+            if cfg
+                .bound_nic
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or("")
+                .is_empty()
+            {
+                if let Some(nic) = recommend_physical_nic() {
+                    cfg.bound_nic = Some(nic.friendly_name);
+                }
             }
-        }
-        let _ = cfg.save();
+            let _ = cfg.save();
 
-        Ok::<String, String>(
-            "便携引擎与默认调优配置已部署完毕，现在可直接搜片或唤醒服务。".to_string(),
-        )
+            Ok::<String, String>(
+                "Prowlarr 与内置 BT 引擎环境已就绪（零外置下载器），现在可直接搜片并下载。"
+                    .to_string(),
+            )
+        } else {
+            manager
+                .update(
+                    92,
+                    "写入便携调优配置",
+                    "正在初始化 qBittorrent.ini、分类目录与物理网卡...",
+                )
+                .await;
+            let created_ini = ensure_qb_ini_initialized(cfg)?;
+            let _ = sync_qb_categories(cfg);
+            if created_ini {
+                if let Some(nic) = recommend_physical_nic() {
+                    let _ = sync_qb_interface(cfg, &nic.id, &nic.friendly_name);
+                }
+            }
+            let _ = cfg.save();
+
+            Ok::<String, String>(
+                "便携引擎与默认调优配置已部署完毕，现在可直接搜片或唤醒服务。".to_string(),
+            )
+        }
     }
     .await;
 

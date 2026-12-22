@@ -1,8 +1,15 @@
 # Mihomo / Clash Proxy Routing Example for lighting-arrs
 # 核心原则：
-# 1. qBittorrent 走物理网卡 DIRECT，避免 BT 大流量消耗代理额度并跑满宽带
+# 1. BT 流量（内置 librqbit 引擎 / 外置 qBittorrent）均通过物理网卡直连（IP_UNICAST_IF），不消耗代理流量
 # 2. Prowlarr 索引请求与 TMDB 元数据/海报请求走稳定代理节点
 # 3. 放行常见 Tracker 域名，避免 Fake-IP (198.18.0.0/15) 导致直连网卡断连
+#
+# ⚠️ 内置 BT 引擎（EmbeddedRqbit）特别说明：
+# - 内置引擎在 lighting-arrs.exe 同进程内运行，通过 Windows WinSock IP_UNICAST_IF/IPV6_UNICAST_IF
+#   硬绑至选定物理网卡，直接绕开 TUN 虚拟网卡。
+# - 请不要用 `PROCESS-NAME,lighting-arrs.exe,YOUR_PROXY_GROUP` 强行把整个进程全部送入代理，
+#   改为按域名分流 TMDB（themoviedb.org / tmdb.org / image.tmdb.org），保证同进程内：
+#   TMDB HTTP 请求走代理 + 内置 BT Socket 100% 物理网卡直连。
 
 dns:
   fake-ip-filter:
@@ -15,14 +22,14 @@ dns:
     - "+.openbittorrent.com"
 
 rules:
-  # 1. 下载器本体永远直连物理宽带
+  # 1. 外置下载器兼容模式（如切回 qBittorrent）永远直连物理宽带
   - PROCESS-NAME,qbittorrent.exe,DIRECT
 
-  # 2. 索引器与 LightingArrs (TMDB API) 走稳定代理节点
+  # 2. 索引器 Prowlarr 走稳定代理节点
   - PROCESS-NAME,Prowlarr.Console.exe,YOUR_PROXY_GROUP
   - PROCESS-NAME,Prowlarr.exe,YOUR_PROXY_GROUP
-  - PROCESS-NAME,lighting-arrs.exe,YOUR_PROXY_GROUP
 
-  # 3. TMDB API 与海报图床走稳定代理
+  # 3. TMDB API 与海报图床走稳定代理（与内置 BT 引擎同进程无冲突）
   - DOMAIN-SUFFIX,themoviedb.org,YOUR_PROXY_GROUP
   - DOMAIN-SUFFIX,tmdb.org,YOUR_PROXY_GROUP
+  - DOMAIN-SUFFIX,image.tmdb.org,YOUR_PROXY_GROUP

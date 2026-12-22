@@ -10,8 +10,8 @@ use tokio::sync::{broadcast, mpsc, Notify, RwLock};
 use tracing::{info, warn};
 
 use crate::api_keys::read_servarr_api_key;
-use crate::download_engine::qbittorrent::apply_posix_disk_io_fix;
-use crate::download_engine::{create_download_engine, ServiceLaunchSpec};
+use crate::download_engine::qbittorrent::{apply_posix_disk_io_fix, sync_qb_doh_network_profile};
+use crate::download_engine::{create_download_engine, DownloadEngineKind, ServiceLaunchSpec};
 use crate::net_tuner::audit_network_state;
 use crate::state::{LightingConfig, LogLine, LogStream, ServiceId, ServiceState, ServiceStatus};
 
@@ -273,19 +273,30 @@ impl Supervisor {
         warnings.extend(engine.preflight_warnings(&cfg));
 
         let net = audit_network_state(Some(&cfg));
-        if cfg.is_qb_installed()
+        if cfg.is_download_engine_ready()
             && net.proxy_tun_detected
             && net.bound_interface.is_none()
             && net.recommended_interface.is_some()
         {
             if let Some(rec) = net.recommended_interface {
+                let engine_name = ServiceId::Qbittorrent.display_name_for(cfg.download_engine);
                 warnings.push(format!(
-                    "检测到代理虚拟网卡（TUN），但 qBittorrent 尚未绑定物理网卡，建议一键绑定至「{rec}」避免 BT 流量误走代理。"
+                    "检测到代理虚拟网卡（TUN），但{engine_name}尚未绑定物理网卡，建议一键绑定至「{rec}」避免 BT 流量误走代理。"
                 ));
             }
         }
 
         warnings
+    }
+
+    /// Pushes an external/embedded engine log line into the SSE ring buffer and live stream.
+    pub async fn push_external_log(
+        &self,
+        id: ServiceId,
+        stream: LogStream,
+        line: impl Into<String>,
+    ) {
+        self.push_internal_log(id, stream, line.into()).await;
     }
 
     pub async fn all_statuses(&self) -> Vec<ServiceStatus> {
@@ -353,6 +364,10 @@ impl Supervisor {
             .get_config()
             .await
             .ok_or_else(|| "尚未选择有效的安装目录".to_string())?;
+        if id == ServiceId::Qbittorrent && cfg.download_engine == DownloadEngineKind::EmbeddedRqbit
+        {
+            return Ok(());
+        }
         let port = cfg.port_for(id);
 
         if probe_tcp_port(port, Duration::from_millis(300)).await {
@@ -467,6 +482,10 @@ impl Supervisor {
             .get_config()
             .await
             .ok_or_else(|| "尚未选择有效的安装目录".to_string())?;
+        if id == ServiceId::Qbittorrent && cfg.download_engine == DownloadEngineKind::EmbeddedRqbit
+        {
+            return Ok(());
+        }
         if !cfg.is_service_enabled(id) {
             return Err(format!("{} 当前已跳过或未安装", id.display_name()));
         }
@@ -838,6 +857,35 @@ impl Supervisor {
                     )
                     .await;
                     self.emit_state(id).await;
+                    if id == ServiceId::Qbittorrent {
+                        let sup_clone = self.clone();
+                        tokio::spawn(async move {
+                            if let Some(cfg) = sup_clone.get_config().await {
+                                match sync_qb_doh_network_profile(&sup_clone.http, &cfg).await {
+                                    Ok(count) => {
+                                        sup_clone
+                                            .push_internal_log(
+                                                ServiceId::Qbittorrent,
+                                                LogStream::Stdout,
+                                                format!(
+                                                    "[V2] 已通过 DoH 自动注入 {count} 个直连 IP Tracker 与 DHT 引导节点（纯 TCP + Posix IO，绕过 Fake-IP）。"
+                                                ),
+                                            )
+                                            .await;
+                                    }
+                                    Err(err) => {
+                                        sup_clone
+                                            .push_internal_log(
+                                                ServiceId::Qbittorrent,
+                                                LogStream::Stderr,
+                                                format!("[V2] DoH 直连 Tracker 注入跳过: {err}"),
+                                            )
+                                            .await;
+                                    }
+                                }
+                            }
+                        });
+                    }
                 }
                 return;
             }
@@ -1066,7 +1114,13 @@ fn build_status(
     let port = cfg
         .map(|c| c.port_for(id))
         .unwrap_or_else(|| LightingConfig::default_for_dir(PathBuf::new()).port_for(id));
-    let webui_url = format!("http://127.0.0.1:{port}");
+    let engine_kind = cfg.map(|c| c.download_engine).unwrap_or_default();
+    let webui_url =
+        if id == ServiceId::Qbittorrent && engine_kind == DownloadEngineKind::EmbeddedRqbit {
+            String::new()
+        } else {
+            format!("http://127.0.0.1:{port}")
+        };
     let (state, pid, uptime_secs, restarts) = match rt {
         Some(r) => (
             r.state.clone(),
@@ -1079,9 +1133,13 @@ fn build_status(
 
     ServiceStatus {
         id,
-        name: id.display_name().to_string(),
+        name: id.display_name_for(engine_kind).to_string(),
         enabled,
-        port,
+        port: if id == ServiceId::Qbittorrent && engine_kind == DownloadEngineKind::EmbeddedRqbit {
+            0
+        } else {
+            port
+        },
         state,
         pid,
         uptime_secs,
@@ -1803,6 +1861,7 @@ mod tests {
         let (prowlarr_port, prowlarr_req) = spawn_capture_server().await;
 
         let mut cfg = LightingConfig::default_for_dir(dir.path().to_path_buf());
+        cfg.download_engine = DownloadEngineKind::Qbittorrent;
         cfg.ports.qbittorrent = qb_port;
         cfg.ports.prowlarr = prowlarr_port;
 

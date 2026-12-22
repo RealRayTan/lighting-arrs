@@ -10,12 +10,14 @@ description = "Ultra-lightweight pure-Rust Windows engine supervisor, Prowlarr +
 [dependencies]
 async-trait = "0.1"
 futures-util = "0.3"
+librqbit = { version = "9.1", default-features = false, features = ["rust-tls"] }
 quick-xml = "0.37"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "fs", "process"] }
+tokio-util = "0.7"
 tracing = "0.1"
 
 [target.'cfg(windows)'.dependencies]

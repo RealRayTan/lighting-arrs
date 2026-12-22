@@ -332,7 +332,7 @@ impl TmdbClient {
         params.extend(extra_params);
         let val = self.get_json(api_key, path, &params).await?;
         let mut cards = parse_card_list(&val, Some(forced_kind));
-        self.enrich_cards_artwork(api_key, &mut cards, 16).await;
+        self.enrich_cards_artwork(api_key, &mut cards, 20).await;
         Ok(cards)
     }
 
@@ -611,18 +611,35 @@ impl TmdbClient {
     }
 }
 
-/// Scores TMDB image language strictly preferring Mainland Simplified Chinese (`zh-CN`),
-/// falling back to English (`en`), then language-neutral (`null`), and REJECTING `zh-HK`/`zh-TW`.
+/// Scores TMDB image language strictly preferring community-verified Mainland Simplified Chinese
+/// (`zh-CN` with `vote_count > 0`), falling back to English (`en`), then unverified `zh-CN` only
+/// when no English artwork exists, then language-neutral (`null`), and REJECTING `zh-HK`/`zh-TW`.
+///
+/// Rationale: on TMDB, Taiwan/HK users frequently upload Traditional Chinese logos/posters (e.g.
+/// "月光下的藍色男孩", "燈塔", "恐怖X檔案") mislabeled as `iso_3166_1 = "CN"` with `vote_count = 0`.
+/// Requiring `vote_count > 0` for `zh-CN` to beat `en` keeps genuine Mainland theatrical releases
+/// while preventing mislabeled Traditional Chinese uploads from overriding crisp official English logos.
 fn score_cn_or_en_lang(item: &serde_json::Value) -> Option<i32> {
     let lang = item.get("iso_639_1").and_then(|v| v.as_str()).unwrap_or("");
     let country = item
         .get("iso_3166_1")
         .and_then(|v| v.as_str())
         .unwrap_or("");
+    let vote_count = item.get("vote_count").and_then(|v| v.as_u64()).unwrap_or(0);
+    let vote_avg = item
+        .get("vote_average")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(0.0);
+
     match lang {
         "zh" => {
             if country.eq_ignore_ascii_case("CN") {
-                Some(30)
+                if vote_count > 0 || vote_avg > 0.0 {
+                    Some(30)
+                } else {
+                    // Unverified 0-vote zh-CN upload: only use if no English artwork exists
+                    Some(12)
+                }
             } else {
                 // Reject Traditional Chinese (HK / TW) and unspecified zh artwork
                 None
@@ -799,23 +816,35 @@ mod tests {
 
     #[test]
     fn logo_selection_strictly_prefers_zh_cn_then_en_and_rejects_hk_tw() {
-        // Case 1: HK has higher vote than CN and EN -> must pick CN
+        // Case 1: Verified CN (vote_count > 0) beats EN and rejects HK/TW
         let images_with_cn = serde_json::json!({
             "logos": [
-                { "iso_639_1": "zh", "iso_3166_1": "HK", "file_path": "/hk.png", "vote_average": 9.9, "aspect_ratio": 2.5 },
-                { "iso_639_1": "zh", "iso_3166_1": "TW", "file_path": "/tw.png", "vote_average": 9.5, "aspect_ratio": 2.5 },
-                { "iso_639_1": "en", "iso_3166_1": "US", "file_path": "/en.png", "vote_average": 8.0, "aspect_ratio": 2.5 },
-                { "iso_639_1": "zh", "iso_3166_1": "CN", "file_path": "/cn.png", "vote_average": 5.0, "aspect_ratio": 2.5 }
+                { "iso_639_1": "zh", "iso_3166_1": "HK", "file_path": "/hk.png", "vote_average": 9.9, "vote_count": 5, "aspect_ratio": 2.5 },
+                { "iso_639_1": "zh", "iso_3166_1": "TW", "file_path": "/tw.png", "vote_average": 9.5, "vote_count": 4, "aspect_ratio": 2.5 },
+                { "iso_639_1": "en", "iso_3166_1": "US", "file_path": "/en.png", "vote_average": 8.0, "vote_count": 3, "aspect_ratio": 2.5 },
+                { "iso_639_1": "zh", "iso_3166_1": "CN", "file_path": "/cn.png", "vote_average": 5.0, "vote_count": 2, "aspect_ratio": 2.5 }
             ]
         });
         assert_eq!(pick_best_logo(&images_with_cn).as_deref(), Some("/cn.png"));
 
-        // Case 2: Only HK/TW and EN exist (no CN) -> must fall back to EN, never HK/TW
+        // Case 2: Unverified 0-vote zh-CN upload (often mislabeled TW/HK) falls back to EN
+        let images_unverified_cn = serde_json::json!({
+            "logos": [
+                { "iso_639_1": "zh", "iso_3166_1": "CN", "file_path": "/mislabeled_tw.png", "vote_average": 0.0, "vote_count": 0, "aspect_ratio": 4.8 },
+                { "iso_639_1": "en", "iso_3166_1": "US", "file_path": "/official_en.png", "vote_average": 3.3, "vote_count": 2, "aspect_ratio": 4.0 }
+            ]
+        });
+        assert_eq!(
+            pick_best_logo(&images_unverified_cn).as_deref(),
+            Some("/official_en.png")
+        );
+
+        // Case 3: Only HK/TW and EN exist (no CN) -> must fall back to EN, never HK/TW
         let images_no_cn = serde_json::json!({
             "logos": [
-                { "iso_639_1": "zh", "iso_3166_1": "HK", "file_path": "/hk.png", "vote_average": 9.9, "aspect_ratio": 2.5 },
-                { "iso_639_1": "zh", "iso_3166_1": "TW", "file_path": "/tw.png", "vote_average": 9.5, "aspect_ratio": 2.5 },
-                { "iso_639_1": "en", "iso_3166_1": "US", "file_path": "/en.png", "vote_average": 4.0, "aspect_ratio": 2.5 }
+                { "iso_639_1": "zh", "iso_3166_1": "HK", "file_path": "/hk.png", "vote_average": 9.9, "vote_count": 3, "aspect_ratio": 2.5 },
+                { "iso_639_1": "zh", "iso_3166_1": "TW", "file_path": "/tw.png", "vote_average": 9.5, "vote_count": 2, "aspect_ratio": 2.5 },
+                { "iso_639_1": "en", "iso_3166_1": "US", "file_path": "/en.png", "vote_average": 4.0, "vote_count": 1, "aspect_ratio": 2.5 }
             ]
         });
         assert_eq!(pick_best_logo(&images_no_cn).as_deref(), Some("/en.png"));
