@@ -8,6 +8,12 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: '发布版本号（如 v1.1.1；留空自动从最新 tag 递增小版本）'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -19,6 +25,41 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release tag
+        id: release_meta
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ("${{ github.ref }}".StartsWith("refs/tags/v")) {
+            $tag = "${{ github.ref_name }}"
+          } else {
+            $raw = ($env:INPUT_TAG).Trim()
+            if ([string]::IsNullOrWhiteSpace($raw)) {
+              $latest = git tag -l "v*" --sort=-v:refname | Where-Object { $_ -match '^v(\d+)\.(\d+)\.(\d+)$' } | Select-Object -First 1
+              if ($latest -match '^v(\d+)\.(\d+)\.(\d+)$') {
+                $tag = "v$($Matches[1]).$($Matches[2]).$([int]$Matches[3] + 1)"
+              } else {
+                $tag = "v1.0.0"
+              }
+            } else {
+              $tag = if ($raw.StartsWith("v")) { $raw } else { "v$raw" }
+              if ($tag -notmatch '^v\d+\.\d+\.\d+([.-][0-9A-Za-z.-]+)?$') {
+                throw "版本号格式无效: $tag（应类似 v1.1.1）"
+              }
+            }
+            $exists = git tag -l $tag
+            if (-not [string]::IsNullOrWhiteSpace($exists)) {
+              throw "Tag $tag 已存在，请填写新的版本号。"
+            }
+          }
+          Write-Host "Resolved release tag: $tag"
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -59,9 +100,11 @@ jobs:
             target/release/SHA256SUMS.txt
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.release_meta.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true
           files: |
             target/release/lighting-arrs.exe
