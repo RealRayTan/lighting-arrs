@@ -558,6 +558,7 @@ mod tests {
         cfg.save().unwrap();
         let reloaded = LightingConfig::from_install_dir(dir.path()).unwrap();
         assert_eq!(reloaded.movies_dir, PathBuf::from(r"D:\电影"));
+        assert_eq!(reloaded.tv_dir, PathBuf::from(r"D:\电视剧"));
     }
 
     #[test]

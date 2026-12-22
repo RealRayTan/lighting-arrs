@@ -1344,4 +1344,103 @@ mod tests {
         // HTTP trackers are skipped
         assert!(parse_udp_tracker_domain("https://torrent.ubuntu.com/announce").is_none());
     }
+
+    #[test]
+    fn rejects_clash_mihomo_fake_ip_range() {
+        assert!(is_fake_ip_v4(Ipv4Addr::new(198, 18, 0, 1)));
+        assert!(is_fake_ip_v4(Ipv4Addr::new(198, 18, 109, 126)));
+        assert!(is_fake_ip_v4(Ipv4Addr::new(198, 19, 255, 254)));
+        assert!(!is_fake_ip_v4(Ipv4Addr::new(93, 158, 213, 92)));
+        assert!(!is_fake_ip_v4(Ipv4Addr::new(211, 75, 205, 188)));
+    }
+
+    #[tokio::test]
+    async fn concurrent_mock_udp_tracker_probes_16_hashes_under_deadline() {
+        let mock_sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let mock_addr = mock_sock.local_addr().unwrap();
+        let blackhole_sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let blackhole_addr = blackhole_sock.local_addr().unwrap();
+
+        let server_task = tokio::spawn(async move {
+            let mut buf = [0u8; 4096];
+            while let Ok(Ok((n, peer))) =
+                timeout(Duration::from_secs(3), mock_sock.recv_from(&mut buf)).await
+            {
+                if n < 16 {
+                    continue;
+                }
+                let action = u32::from_be_bytes(buf[8..12].try_into().unwrap());
+                let tx = u32::from_be_bytes(buf[12..16].try_into().unwrap());
+                match action {
+                    ACTION_CONNECT => {
+                        let mut reply = [0u8; 16];
+                        reply[0..4].copy_from_slice(&ACTION_CONNECT.to_be_bytes());
+                        reply[4..8].copy_from_slice(&tx.to_be_bytes());
+                        reply[8..16].copy_from_slice(&0xCAFE_BABEu64.to_be_bytes());
+                        let _ = mock_sock.send_to(&reply, peer).await;
+                    }
+                    ACTION_SCRAPE => {
+                        let count = (n - 16) / 20;
+                        let mut reply = Vec::with_capacity(8 + count * 12);
+                        reply.extend_from_slice(&ACTION_SCRAPE.to_be_bytes());
+                        reply.extend_from_slice(&tx.to_be_bytes());
+                        for _ in 0..count {
+                            reply.extend_from_slice(&250u32.to_be_bytes()); // seeders
+                            reply.extend_from_slice(&1200u32.to_be_bytes()); // completed
+                            reply.extend_from_slice(&40u32.to_be_bytes()); // leechers
+                        }
+                        let _ = mock_sock.send_to(&reply, peer).await;
+                    }
+                    ACTION_ANNOUNCE => {
+                        let mut reply = Vec::with_capacity(26);
+                        reply.extend_from_slice(&ACTION_ANNOUNCE.to_be_bytes());
+                        reply.extend_from_slice(&tx.to_be_bytes());
+                        reply.extend_from_slice(&1800u32.to_be_bytes());
+                        reply.extend_from_slice(&40u32.to_be_bytes());
+                        reply.extend_from_slice(&250u32.to_be_bytes());
+                        reply.extend_from_slice(&[93, 158, 213, 92]);
+                        reply.extend_from_slice(&51413u16.to_be_bytes());
+                        let _ = mock_sock.send_to(&reply, peer).await;
+                    }
+                    _ => {}
+                }
+            }
+        });
+
+        let hashes: Vec<(String, [u8; 20])> = (0u8..16)
+            .map(|i| {
+                let raw = [i + 1; 20];
+                let hex = format!("{:02x}", i + 1).repeat(20);
+                (hex, raw)
+            })
+            .collect();
+        let nic = NicBindInfo::default();
+
+        let started = Instant::now();
+        let (good_out, dead_out) = tokio::join!(
+            timeout(
+                SINGLE_TRACKER_HARD_TIMEOUT,
+                probe_single_tracker(mock_addr, &nic, &hashes, &hashes, 1),
+            ),
+            timeout(
+                SINGLE_TRACKER_HARD_TIMEOUT,
+                probe_single_tracker(blackhole_addr, &nic, &hashes, &hashes, 2),
+            ),
+        );
+        let elapsed = started.elapsed();
+        server_task.abort();
+        drop(blackhole_sock);
+
+        assert!(
+            elapsed < Duration::from_millis(1900),
+            "burst-concurrent probe with blackhole tracker took too long: {elapsed:?}"
+        );
+        let good = good_out.expect("mock tracker should not time out");
+        assert!(good.responded);
+        assert_eq!(good.scrapes.len(), 16);
+        assert_eq!(good.announces.len(), 16);
+
+        let dead = dead_out.unwrap_or_default();
+        assert!(!dead.responded);
+    }
 }

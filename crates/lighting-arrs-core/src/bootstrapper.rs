@@ -458,6 +458,8 @@ mod tests {
         let rendered = render_qbittorrent_ini(&cfg);
         assert!(rendered.contains("WebUI\\Port=8092"));
         assert!(rendered.contains("Session\\GlobalMaxUploadRate=614400"));
+        assert!(rendered.contains("Session\\BTProtocol=TCP"));
+        assert!(!rendered.contains("Session\\BTProtocol=Both"));
         assert!(rendered.contains("Session\\DiskIOType=Posix"));
         assert!(!rendered.contains("{{"));
 

@@ -1106,6 +1106,21 @@ mod tests {
         let (base, handle) = spawn_test_server(Some(cfg.clone())).await;
         let client = reqwest::Client::builder().no_proxy().build().unwrap();
 
+        // 0. Static assets must send Cache-Control: no-cache so UI updates take effect immediately
+        for path in ["/", "/app.js", "/app.css"] {
+            let asset_resp = client.get(format!("{base}{path}")).send().await.unwrap();
+            assert!(asset_resp.status().is_success(), "static {path} failed");
+            let cc = asset_resp
+                .headers()
+                .get(header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("");
+            assert!(
+                cc.contains("no-cache"),
+                "expected no-cache on {path}, got {cc:?}"
+            );
+        }
+
         // 1. GET /api/status
         let status_json: serde_json::Value = client
             .get(format!("{base}/api/status"))
@@ -1185,5 +1200,79 @@ mod tests {
         assert_eq!(boot_resp["phase"], "idle");
 
         handle.abort();
+    }
+
+    #[tokio::test]
+    async fn search_prowlarr_caches_queries_honors_refresh_and_keeps_dirty_tv_tagged_4k_remux() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_clone = hits.clone();
+        let mock_router = Router::new().route(
+            "/api/v1/search",
+            get(move || {
+                let c = hits_clone.clone();
+                async move {
+                    c.fetch_add(1, Ordering::SeqCst);
+                    Json(serde_json::json!([
+                        {
+                            "guid": "knaben-odyssey-remux",
+                            "title": "The.Odyssey.2026.2160p.Hybrid.UHD.BluRay.REMUX.DV.HDR10+.MULTi.DTS.MA.H265-BTM",
+                            "indexer": "Knaben",
+                            "size": 97925254348u64,
+                            "seeders": 662,
+                            "categories": [{ "id": 5000, "name": "TV" }]
+                        }
+                    ]))
+                }
+            }),
+        );
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mock_port = listener.local_addr().unwrap().port();
+        let mock_handle = tokio::spawn(async move {
+            let _ = axum::serve(listener, mock_router).await;
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let prowlarr_cfg_dir = dir.path().join("config").join("prowlarr");
+        std::fs::create_dir_all(&prowlarr_cfg_dir).unwrap();
+        std::fs::write(
+            prowlarr_cfg_dir.join("config.xml"),
+            "<Config><ApiKey>unit-test-key</ApiKey></Config>",
+        )
+        .unwrap();
+
+        let mut cfg = LightingConfig::default_for_dir(dir.path().to_path_buf());
+        cfg.ports.prowlarr = mock_port;
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let unique_query = format!("OdysseyCacheGuard {mock_port}");
+
+        // 1st call: hits mock Prowlarr and retains 4K REMUX despite dirty TV(5000) category
+        let first =
+            search_prowlarr_with_options(&http, &cfg, &unique_query, SearchCategory::Movie, false)
+                .await
+                .unwrap();
+        assert_eq!(first.len(), 1);
+        assert!(first[0].title.contains("REMUX"));
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+        // 2nd identical call: served from 5-minute in-memory cache without re-querying Prowlarr
+        let second =
+            search_prowlarr_with_options(&http, &cfg, &unique_query, SearchCategory::Movie, false)
+                .await
+                .unwrap();
+        assert_eq!(second.len(), 1);
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+        // 3rd call with force_refresh=true: bypasses cache and hits Prowlarr again
+        let third =
+            search_prowlarr_with_options(&http, &cfg, &unique_query, SearchCategory::Movie, true)
+                .await
+                .unwrap();
+        assert_eq!(third.len(), 1);
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
+
+        mock_handle.abort();
     }
 }

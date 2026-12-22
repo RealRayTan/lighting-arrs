@@ -1452,4 +1452,18 @@ mod tests {
         assert_eq!(clamp_u32(parsed[0].num_seeds), 0);
         assert_eq!(clamp_u64(parsed[0].seeding_time), 0);
     }
+
+    #[test]
+    fn sync_qb_categories_preserves_utf8_chinese_media_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = LightingConfig::default_for_dir(dir.path().to_path_buf());
+        cfg.movies_dir = PathBuf::from(r"D:\电影");
+        cfg.tv_dir = PathBuf::from(r"D:\电视剧");
+        sync_qb_categories(&cfg).unwrap();
+
+        let raw = std::fs::read_to_string(qbittorrent_categories_path(&cfg)).unwrap();
+        let val: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(val["movies"]["save_path"], r"D:\电影");
+        assert_eq!(val["tv"]["save_path"], r"D:\电视剧");
+    }
 }

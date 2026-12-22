@@ -5,12 +5,12 @@
 <h1 align="center">LightingArrs</h1>
 
 <p align="center">
-  <strong>Windows 轻量本地媒体控制台</strong>
+  <strong>Windows 轻量本地媒体控制台 · 内置纯 Rust BT 引擎</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/RealRayTan/lighting-arrs/releases"><img src="https://img.shields.io/badge/Release-v1.1.0-ffffff?style=flat-square" alt="Release" /></a>
-  <img src="https://img.shields.io/badge/Single%20EXE-~4.6%20MB-30d158?style=flat-square" alt="Single EXE" />
+  <a href="https://github.com/RealRayTan/lighting-arrs/releases"><img src="https://img.shields.io/badge/Release-v1.2.0-ffffff?style=flat-square" alt="Release" /></a>
+  <img src="https://img.shields.io/badge/Embedded-librqbit%20%2B%20MSE%2FPE-30d158?style=flat-square" alt="Embedded Rust BT Engine" />
   <img src="https://img.shields.io/badge/Windows-10%2F11%20x64-0078D6?style=flat-square" alt="Windows" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License" /></a>
 </p>
@@ -19,24 +19,52 @@
 
 ## 这是什么？
 
-`LightingArrs` 是一个纯 Rust 写的 Windows 单文件本地控制台（约 **4.6 MB**，不用装 Docker，也不套 Electron / WebView2）。
+`LightingArrs` 是一个纯 Rust 编写的 Windows 单文件本地媒体控制台（无需 Docker，不套 Electron / WebView2，闲置后台仅约 **20 MB** 内存）。
 
-它用一个仿 Apple TV 风格的暗色网页界面，把 **TMDB 影视信息浏览**、本机 **Prowlarr** 索引管理与 **qBittorrent** 任务队列整合到同一个入口，并能直接联动本机的 **Jellyfin / Plex / Kodi** 媒体库。不用在多个本地端口间来回切换，也不用让这些后台工具全天挂着占内存。
+它用一个仿 Apple TV 风格的暗色网页界面，把 **TMDB 影视库浏览**、本机 **Prowlarr** 聚合检索、**内置纯 Rust BT 下载引擎（`librqbit`）** 与 **Jellyfin / Plex / Kodi** 自动入库整合到同一个入口，开箱即用，无需再单独安装或弹出 `qBittorrent` 客户端（仍保留便携版 qBittorrent 作为设置中的可选备选引擎）。
 
-## 核心特点
+## 核心特性
 
-- **用时启动，闲置自动休眠**：平时后台只占约 **2–12 MB** 内存（不占显存）。只在需要操作时才自动唤醒本机 `Prowlarr` 和 `qBittorrent`，闲置一段时间后自动停止释放内存；关掉浏览器标签页，界面本身占用的内存也会归零。
-- **一键初始化与网卡绑定**：如果目录里还没有本机组件，可在界面里一键拉取官方便携版 `Prowlarr` / `qBittorrent` 并写入基础配置（含磁盘 I/O 与限速项）。程序还能自动区分物理网卡与代理虚拟网卡（TUN），支持一键将本地客户端绑定到物理网卡，避免直连流量误走代理。
-- **家庭影院音画规格筛选**：自动识别并标注 `4K / REMUX / Dolby Vision / TrueHD Atmos` 等常见音视频规格；针对部分新款 OLED 电视无法直通的纯 DTS 音轨自动降低排序优先级（含多音轨文件豁免）。
-- **开箱即用的暗色网页界面**：单文件内置全部前端文件，无外部网络依赖；支持平滑的页面过渡动画、`/` 快捷检索和实时运行日志查看，打开浏览器就能用。
+- **内置纯 Rust BT 引擎（默认 `embeddedRqbit`，零外部下载进程）**
+  - 内置深度调优的 `librqbit` 内核：支持 **MSE/PE 协议加密（Apache-2.0）**、Windows 双层物理网卡直连绑定（防 Mihomo / Clash TUN 代理回环）、Choke 状态机防死锁与高并发请求窗口，千兆家宽实测可稳定跑满 **70+ MB/s**。
+  - **DoH 直连 IP Tracker 自动注入**：启动与推送磁力时，自动通过阿里 / 腾讯 DoH 将 30+ 全球 / 亚洲 / IPv6 公共 UDP Tracker 与 DHT 引导节点解析为真实 IPv4 / IPv6，在开启 Mihomo TUN（Fake-IP）时依然零超时直连。
+  - **防 PCDN 与自动入库**：默认上传限速 `2048 KB/s (2M)`（底部状态栏支持 `500K / 1M / 2M / 3M / 不限` 一键热切），完播自动停种并按分类原子移动至电影 / 剧集库，可选触发 Jellyfin 媒体库刷新。
+- **一体化 4K 检索与国内火种并发探针**
+  - 后端单次合流完成「Prowlarr 聚合检索 → 跨站 `info_hash` 去重 → 全并发 BEP 15 实时验活与国内三大运营商 IPv6 节点探测（前 16 条高画质候选，硬截止 `1.65s`）→ 5 分钟内存缓存（二次打开 `< 5 ms` 秒出）」。
+  - 排序采用透明的 **4K 统一大档 + 国内火种优先** 模型：死种自动沉底，4K 大档内优先展示实测含中国移动 / 联通 / 电信 IPv6 高速节点的片源，其次按 `REMUX / UHD BluRay / DV / HDR / 音轨 / 实时活种数` 排序；保留 `纯 DTS` 标识与一键「隐藏纯 DTS」筛选。
+- **下载队列 2.0 与无断层暗色交互**
+  - 实时 **Tablo 速率脉冲图**、引擎网络与磁盘余量健康诊断徽章、可展开的任务详情抽屉（`Peers` / `Trackers` / `文件选择性勾选` / `96 格分片热力图`）以及全局 `/` 快捷命令面板。
+  - 检索加载采用等高微光骨架屏（Skeleton）并在终版数据就绪后单次柔和淡入，静态资源自带 `Cache-Control: no-cache`，覆盖新版 EXE 刷新即生效。
 
 ## 快速开始
 
-1. 前往 [Releases](https://github.com/RealRayTan/lighting-arrs/releases) 下载 `lighting-arrs.exe`，放到任意文件夹（如 `D:\LightingArrs`）双击运行。
-2. 浏览器会自动打开 `http://127.0.0.1:7860`。将鼠标移到屏幕最左边缘（或点击左上角按钮）展开侧边栏：
-   - 进入 **设置**，填入你自己的 **TMDB API Key**（v3 Key 和 v4 Token 都支持），设好本地媒体归档目录和闲置休眠时间；
-   - 如果尚未放置 `apps\prowlarr` 和 `apps\qbittorrent`，可在 **引擎休眠** 页一键初始化本地组件。
-3. 在 **引擎休眠** 页也可以随时唤醒并打开本机 Prowlarr / qBittorrent / Jellyfin 的原版管理界面。如果电脑开启了 Mihomo / Clash 代理，可参考 [docs/proxy-routing-example.yaml](./docs/proxy-routing-example.yaml) 配置分流规则。
+1. 前往 [Releases](https://github.com/RealRayTan/lighting-arrs/releases) 或 GitHub Actions 构建产物下载 `lighting-arrs.exe`，放到任意目录（如 `D:\LightingArrs`）双击运行（升级时直接退出旧进程并覆盖 `lighting-arrs.exe` 即可，配置文件 `lighting-arrs.json` 会自动保留）。
+2. 浏览器会自动打开 `http://127.0.0.1:7860`。点击左上角展开侧边栏：
+   - 进入 **设置**，填入你自己的 **TMDB API Key**（支持 v3 Key / v4 Bearer Token），配置电影与剧集入库目录、绑定物理网卡以及可选的 Jellyfin API Key；
+   - 如尚未初始化本地索引器，可在 **引擎休眠** 页一键初始化便携版 `Prowlarr`；
+   - 若电脑开启了 Mihomo / Clash TUN 代理，可参考 [docs/proxy-routing-example.yaml](./docs/proxy-routing-example.yaml) 配置分流规则。
+
+## 本地校验与 CI 质量门禁
+
+仓库 CI（[.github/workflows/main.yml](./.github/workflows/main.yml)）在每次推送与 PR 时自动执行：
+
+```bash
+# 1. 前端语法、DOM ID 与 UI 契约校验
+node scripts/check-web.mjs
+
+# 2. Rust 格式、Clippy 零警告、全工作区单测与 Mock 集成测试
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+
+# 3. 内置 librqbit MSE/PE 加密握手专项测试
+cargo test --manifest-path crates/librqbit/Cargo.toml --lib mse
+```
+
+## 文档与架构
+
+- [docs/embedded-engine-architecture.md](./docs/embedded-engine-architecture.md)：内置 `librqbit` 引擎、自动入库与媒体库联动架构说明
+- [docs/proxy-routing-example.yaml](./docs/proxy-routing-example.yaml)：Mihomo / Clash Meta 进程分流规则示例
 
 ## 免责声明
 
