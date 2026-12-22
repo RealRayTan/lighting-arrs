@@ -212,14 +212,14 @@
             <button type="submit" class="btn btn-primary" id="direct-search-submit">搜索蓝光</button>
           </div>
           <div class="search-subbar">
-            <label class="toggle-inline">
-              <input type="checkbox" id="filter-c5-only" />
-              <span>仅看 LG C5 推荐（过滤纯 DTS）</span>
-            </label>
-            <label class="toggle-inline">
-              <input type="checkbox" id="filter-4k-only" />
-              <span>仅看 4K / 2160p</span>
-            </label>
+            <div class="filter-pills-row">
+              <button type="button" class="filter-pill" id="filter-magnet-only" data-on="false">仅磁力</button>
+              <button type="button" class="filter-pill" id="filter-4k-only" data-on="false">仅 4K</button>
+              <button type="button" class="filter-pill" id="filter-c5-only" data-on="false">隐藏纯 DTS</button>
+              <select class="filter-select" id="filter-indexer" aria-label="按索引站筛选">
+                <option value="">全部索引站</option>
+              </select>
+            </div>
             <span class="subbar-hint" id="direct-search-meta">首次搜索将自动冷启 Prowlarr（约 2 秒）</span>
           </div>
         </form>

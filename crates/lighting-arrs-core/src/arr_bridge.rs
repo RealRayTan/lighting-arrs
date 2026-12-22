@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -7,6 +8,8 @@ use crate::state::LightingConfig;
 
 const QUICK_API_TIMEOUT: Duration = Duration::from_secs(3);
 const SEARCH_API_TIMEOUT: Duration = Duration::from_secs(15);
+const PROXY_RESOLVE_TIMEOUT: Duration = Duration::from_secs(12);
+const MAX_TORRENT_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -66,6 +69,10 @@ pub struct SearchRelease {
     pub seeders: u32,
     pub download_url: Option<String>,
     pub magnet_url: Option<String>,
+    pub info_hash: Option<String>,
+    pub has_magnet: bool,
+    pub has_torrent: bool,
+    pub link_type: String,
     pub category_label: String,
     pub is_tv: bool,
     pub lg_c5_score: i32,
@@ -306,6 +313,195 @@ pub async fn qb_add_url(
     }
 }
 
+fn build_torrent_multipart_body(boundary: &str, torrent_bytes: &[u8], category: &str) -> Vec<u8> {
+    let mut body = Vec::with_capacity(torrent_bytes.len() + 256);
+    body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+    body.extend_from_slice(
+        b"Content-Disposition: form-data; name=\"torrents\"; filename=\"release.torrent\"\r\n",
+    );
+    body.extend_from_slice(b"Content-Type: application/x-bittorrent\r\n\r\n");
+    body.extend_from_slice(torrent_bytes);
+    body.extend_from_slice(b"\r\n");
+    if !category.is_empty() {
+        body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        body.extend_from_slice(b"Content-Disposition: form-data; name=\"category\"\r\n\r\n");
+        body.extend_from_slice(category.as_bytes());
+        body.extend_from_slice(b"\r\n");
+    }
+    body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    body
+}
+
+pub async fn qb_add_torrent_bytes(
+    http: &reqwest::Client,
+    cfg: &LightingConfig,
+    torrent_bytes: &[u8],
+    category: &str,
+) -> Result<(), String> {
+    let base = format!("http://127.0.0.1:{}", cfg.ports.qbittorrent);
+    let boundary = "----LightingArrsBoundary9f4e2a7c";
+    let body = build_torrent_multipart_body(boundary, torrent_bytes, category);
+
+    let resp = http
+        .post(format!("{base}/api/v2/torrents/add"))
+        .header(
+            reqwest::header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(body)
+        .timeout(QUICK_API_TIMEOUT)
+        .send()
+        .await
+        .map_err(|e| format!("上传种子文件到 qBittorrent 失败: {e}"))?;
+
+    if resp.status().is_success() {
+        Ok(())
+    } else {
+        Err(format!("qBittorrent add 返回 HTTP {}", resp.status()))
+    }
+}
+
+fn is_magnet_uri(s: &str) -> bool {
+    let prefix = s.trim().get(..7);
+    prefix.is_some_and(|p| p.eq_ignore_ascii_case("magnet:"))
+}
+
+fn is_base32_byte(b: u8) -> bool {
+    matches!(b.to_ascii_uppercase(), b'A'..=b'Z' | b'2'..=b'7')
+}
+
+fn normalize_info_hash(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw?.trim();
+    let len = trimmed.len();
+    let is_hex = (len == 40 || len == 64) && trimmed.bytes().all(|b| b.is_ascii_hexdigit());
+    let is_base32 = len == 32 && trimmed.bytes().all(is_base32_byte);
+    if is_hex {
+        Some(trimmed.to_ascii_lowercase())
+    } else if is_base32 {
+        Some(trimmed.to_ascii_uppercase())
+    } else {
+        None
+    }
+}
+
+fn percent_encode_query_value(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for b in input.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else if b == b' ' {
+            out.push_str("%20");
+        } else {
+            let _ = write!(out, "%{b:02X}");
+        }
+    }
+    out
+}
+
+fn build_magnet_from_hash(info_hash: &str, title: &str) -> String {
+    let xt = if info_hash.len() == 64 {
+        format!("urn:btmh:1220{info_hash}")
+    } else {
+        format!("urn:btih:{info_hash}")
+    };
+    let clean_title = title.trim();
+    if clean_title.is_empty() {
+        format!("magnet:?xt={xt}")
+    } else {
+        let encoded = percent_encode_query_value(clean_title);
+        format!("magnet:?xt={xt}&dn={encoded}")
+    }
+}
+
+fn resolve_release_links(
+    guid: &str,
+    title: &str,
+    raw_download: Option<&str>,
+    raw_magnet: Option<&str>,
+    raw_info_hash: Option<&str>,
+) -> (Option<String>, Option<String>, Option<String>) {
+    let info_hash = normalize_info_hash(raw_info_hash);
+    let clean_download = raw_download.map(str::trim).filter(|s| !s.is_empty());
+    let clean_magnet = raw_magnet.map(str::trim).filter(|s| !s.is_empty());
+
+    let magnet_url = if let Some(m) = clean_magnet.filter(|s| is_magnet_uri(s)) {
+        Some(m.to_string())
+    } else if let Some(d) = clean_download.filter(|s| is_magnet_uri(s)) {
+        Some(d.to_string())
+    } else if is_magnet_uri(guid) {
+        Some(guid.trim().to_string())
+    } else {
+        let synthesized = info_hash.as_deref();
+        synthesized.map(|h| build_magnet_from_hash(h, title))
+    };
+
+    let http_download = clean_download.filter(|s| !is_magnet_uri(s));
+    let download_url = http_download.map(str::to_string);
+
+    (download_url, magnet_url, info_hash)
+}
+
+fn is_loopback_http_url(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    lower.starts_with("http://127.0.0.1")
+        || lower.starts_with("http://localhost")
+        || lower.starts_with("http://[::1]")
+}
+
+fn is_valid_torrent_payload(bytes: &[u8]) -> bool {
+    !bytes.is_empty()
+        && bytes.len() <= MAX_TORRENT_BYTES
+        && bytes.starts_with(b"d")
+        && bytes.windows(6).any(|w| w == b"4:info")
+}
+
+enum ResolvedGrab {
+    Magnet(String),
+    TorrentBytes(Vec<u8>),
+}
+
+async fn resolve_download_url(url: &str) -> Option<ResolvedGrab> {
+    let mut current = url.trim().to_string();
+    for _ in 0..5 {
+        let mut builder = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(PROXY_RESOLVE_TIMEOUT);
+        if is_loopback_http_url(&current) {
+            builder = builder.no_proxy();
+        }
+        let client = builder.build().ok()?;
+        let resp = client.get(&current).send().await.ok()?;
+        let status = resp.status();
+
+        if status.is_redirection() {
+            let loc_val = resp.headers().get(reqwest::header::LOCATION)?;
+            let loc = loc_val.to_str().ok()?.trim();
+            if is_magnet_uri(loc) {
+                return Some(ResolvedGrab::Magnet(loc.to_string()));
+            }
+            let base = reqwest::Url::parse(&current).ok()?;
+            let next = base.join(loc).ok()?;
+            if is_magnet_uri(next.as_str()) {
+                return Some(ResolvedGrab::Magnet(next.to_string()));
+            }
+            if next.scheme() != "http" && next.scheme() != "https" {
+                return None;
+            }
+            current = next.to_string();
+            continue;
+        }
+
+        if status.is_success() {
+            let bytes = resp.bytes().await.ok()?;
+            if is_valid_torrent_payload(&bytes) {
+                return Some(ResolvedGrab::TorrentBytes(bytes.to_vec()));
+            }
+        }
+        break;
+    }
+    None
+}
+
 // ---------------------------------------------------------------------------
 // Prowlarr Unified Search + LG OLED C5 Blu-ray Scoring
 // ---------------------------------------------------------------------------
@@ -457,6 +653,8 @@ struct ProwlarrSearchItem {
     #[serde(default)]
     magnet_url: Option<String>,
     #[serde(default)]
+    info_hash: Option<String>,
+    #[serde(default)]
     categories: Vec<ProwlarrCategory>,
 }
 
@@ -544,6 +742,20 @@ pub async fn search_prowlarr(
             } else {
                 item.guid
             };
+            let (download_url, magnet_url, info_hash) = resolve_release_links(
+                &guid,
+                &item.title,
+                item.download_url.as_deref(),
+                item.magnet_url.as_deref(),
+                item.info_hash.as_deref(),
+            );
+            let has_magnet = magnet_url.is_some();
+            let has_torrent = download_url.is_some();
+            let link_type = if has_magnet {
+                "magnet".to_string()
+            } else {
+                "torrent".to_string()
+            };
             Some(SearchRelease {
                 guid,
                 title: item.title,
@@ -554,8 +766,12 @@ pub async fn search_prowlarr(
                 },
                 size_bytes: item.size,
                 seeders: item.seeders.unwrap_or(0),
-                download_url: item.download_url.filter(|s| !s.trim().is_empty()),
-                magnet_url: item.magnet_url.filter(|s| !s.trim().is_empty()),
+                download_url,
+                magnet_url,
+                info_hash,
+                has_magnet,
+                has_torrent,
+                link_type,
                 category_label,
                 is_tv,
                 lg_c5_score,
@@ -572,7 +788,7 @@ pub async fn search_prowlarr(
             .then_with(|| b.lg_c5_score.cmp(&a.lg_c5_score))
             .then_with(|| b.seeders.cmp(&a.seeders))
     });
-    releases.truncate(50);
+    releases.truncate(120);
     Ok(releases)
 }
 
@@ -583,15 +799,34 @@ pub async fn grab_release_to_qb(
     title: &str,
     category: &str,
 ) -> Result<String, String> {
-    if url.trim().is_empty() {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
         return Err("该资源缺少磁力链接或种子下载地址".to_string());
     }
     let cat = match category {
         "tv" | "movies" => category,
         _ => "movies",
     };
-    qb_add_url(http, cfg, url.trim(), cat).await?;
-    Ok(format!("已推送至 qBittorrent ({cat}): {title}"))
+
+    if is_magnet_uri(trimmed) {
+        qb_add_url(http, cfg, trimmed, cat).await?;
+        return Ok(format!("已推送磁力至 qBittorrent ({cat}): {title}"));
+    }
+
+    match resolve_download_url(trimmed).await {
+        Some(ResolvedGrab::Magnet(magnet)) => {
+            qb_add_url(http, cfg, &magnet, cat).await?;
+            Ok(format!("已从代理截获磁力并推送至 qBittorrent ({cat}): {title}"))
+        }
+        Some(ResolvedGrab::TorrentBytes(bytes)) => {
+            qb_add_torrent_bytes(http, cfg, &bytes, cat).await?;
+            Ok(format!("已直传种子文件至 qBittorrent ({cat}): {title}"))
+        }
+        None => {
+            qb_add_url(http, cfg, trimmed, cat).await?;
+            Ok(format!("已推送至 qBittorrent ({cat}): {title}"))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -617,5 +852,63 @@ mod tests {
             score_lg_c5_release("Blade.Runner.2049.2160p.REMUX.TrueHD.Atmos.DTS-HD.MA");
         assert!(good3);
         assert!(s3 >= 2000);
+    }
+
+    #[test]
+    fn resolve_release_links_synthesizes_magnet_from_info_hash_and_fallbacks() {
+        let hash = "3A9C7D14E5F802B19A6C4D8E2F107B3C9D5E1A44";
+        let (dl, mag, norm_hash) = resolve_release_links(
+            "guid-1",
+            "Dune Part Two 2160p",
+            Some("http://127.0.0.1:9696/1/download?id=1"),
+            None,
+            Some(hash),
+        );
+        assert_eq!(dl.as_deref(), Some("http://127.0.0.1:9696/1/download?id=1"));
+        assert_eq!(norm_hash.as_deref(), Some("3a9c7d14e5f802b19a6c4d8e2f107b3c9d5e1a44"));
+        let mag_str = mag.expect("magnet should be synthesized from infoHash");
+        let expected_prefix = "magnet:?xt=urn:btih:3a9c7d14e5f802b19a6c4d8e2f107b3c9d5e1a44";
+        assert!(mag_str.starts_with(expected_prefix));
+        assert!(mag_str.contains("&dn=Dune%20Part%20Two%202160p"));
+
+        // Fallback when custom indexer places magnet URI inside guid
+        let (dl2, mag2, _) = resolve_release_links(
+            "magnet:?xt=urn:btih:7c21b09e4a1f88c3d209e4b5a7c18f0e2d4a6c91",
+            "Sample",
+            None,
+            None,
+            None,
+        );
+        assert!(dl2.is_none());
+        assert_eq!(
+            mag2.as_deref(),
+            Some("magnet:?xt=urn:btih:7c21b09e4a1f88c3d209e4b5a7c18f0e2d4a6c91")
+        );
+
+        // Fallback when custom indexer puts magnet URI inside downloadUrl
+        let (dl3, mag3, _) = resolve_release_links(
+            "guid-3",
+            "Sample",
+            Some("MAGNET:?xt=urn:btih:1234"),
+            None,
+            None,
+        );
+        assert!(dl3.is_none());
+        assert_eq!(mag3.as_deref(), Some("MAGNET:?xt=urn:btih:1234"));
+    }
+
+    #[test]
+    fn torrent_payload_validation_and_multipart_body() {
+        let fake_torrent = b"d8:announce15:http://test.com4:infod4:name4:testee";
+        assert!(is_valid_torrent_payload(fake_torrent));
+        assert!(!is_valid_torrent_payload(b"<html>Login required</html>"));
+
+        let body = build_torrent_multipart_body("BOUND", fake_torrent, "movies");
+        let text = String::from_utf8_lossy(&body);
+        assert!(text.contains("--BOUND\r\n"));
+        assert!(text.contains("name=\"torrents\"; filename=\"release.torrent\""));
+        assert!(text.contains("Content-Type: application/x-bittorrent"));
+        assert!(text.contains("name=\"category\"\r\n\r\nmovies\r\n"));
+        assert!(text.ends_with("--BOUND--\r\n"));
     }
 }

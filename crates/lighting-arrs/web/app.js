@@ -46,6 +46,18 @@
     artSeed: Math.floor(Math.random() * 100),
     directCat: 'all',
     directResults: [],
+    directFilters: {
+      magnetOnly: false,
+      only4k: false,
+      hideDts: false,
+      indexer: '',
+    },
+    detailResults: [],
+    detailTargetCat: 'movies',
+    detailFilters: {
+      magnetOnly: false,
+      hideDts: false,
+    },
     grabbedGuids: new Set(),
     activeLogService: 'prowlarr',
     logSource: null,
@@ -1167,6 +1179,13 @@
             <input type="search" id="detail-search-input" class="field-input" value="${esc(defaultQuery)}" />
             <button type="submit" class="btn btn-primary btn-sm">搜索 4K 蓝光</button>
           </form>
+          <div class="detail-filter-row" id="detail-filter-row" hidden>
+            <div class="filter-pills-row">
+              <button type="button" class="filter-pill" id="detail-filter-magnet" data-on="false">仅磁力</button>
+              <button type="button" class="filter-pill" id="detail-filter-dts" data-on="false">隐藏纯 DTS</button>
+            </div>
+            <span class="subbar-hint" id="detail-search-meta"></span>
+          </div>
           <div id="detail-releases" class="release-list">
             <div class="empty-box">点击「搜索 4K 蓝光」自动冷启 Prowlarr，并按杜比视界 + TrueHD Atmos 自动排序。</div>
           </div>
@@ -1301,6 +1320,24 @@
           runDetailReleaseSearch($('#detail-search-input', body).value.trim(), isTv ? 'tv' : 'movies');
         };
       }
+      state.detailResults = [];
+      state.detailFilters = { magnetOnly: false, hideDts: false };
+      const detailMagBtn = $('#detail-filter-magnet', body);
+      const detailDtsBtn = $('#detail-filter-dts', body);
+      if (detailMagBtn) {
+        detailMagBtn.onclick = () => {
+          state.detailFilters.magnetOnly = !state.detailFilters.magnetOnly;
+          detailMagBtn.dataset.on = String(state.detailFilters.magnetOnly);
+          applyDetailFilters();
+        };
+      }
+      if (detailDtsBtn) {
+        detailDtsBtn.onclick = () => {
+          state.detailFilters.hideDts = !state.detailFilters.hideDts;
+          detailDtsBtn.dataset.on = String(state.detailFilters.hideDts);
+          applyDetailFilters();
+        };
+      }
 
       if (autoSearch) runDetailReleaseSearch(defaultQuery, isTv ? 'tv' : 'movies');
     } catch (e) {
@@ -1353,63 +1390,129 @@
 
   async function runDetailReleaseSearch(query, targetCategory) {
     const listEl = $('#detail-releases');
+    const filterRow = $('#detail-filter-row');
     if (!query) return;
+    state.detailTargetCat = targetCategory;
+    if (filterRow) filterRow.hidden = true;
     listEl.innerHTML = `<div class="empty-box"><span class="spinner"></span>正在唤醒 Prowlarr 并检索「${esc(query)}」...</div>`;
     try {
       const catParam = targetCategory === 'tv' ? 'all' : 'movie';
       const items = await api(`/api/search?q=${encodeURIComponent(query)}&category=${catParam}`);
-      renderReleaseCards(listEl, items, targetCategory);
+      state.detailResults = items;
+      if (filterRow) filterRow.hidden = items.length === 0;
+      applyDetailFilters();
       refreshStatus();
     } catch (e) {
       listEl.innerHTML = `<div class="empty-box">搜索失败：${esc(e.message)}</div>`;
     }
   }
 
+  function applyDetailFilters() {
+    const listEl = $('#detail-releases');
+    if (!listEl) return;
+    const all = state.detailResults || [];
+    const filtered = all.filter((r) => {
+      if (state.detailFilters.magnetOnly && !releaseHasMagnet(r)) return false;
+      if (state.detailFilters.hideDts && !r.lgC5Good) return false;
+      return true;
+    });
+    const metaEl = $('#detail-search-meta');
+    if (metaEl) {
+      const magCount = all.filter(releaseHasMagnet).length;
+      const torOnly = all.length - magCount;
+      metaEl.textContent = `共 ${all.length} 项 (${magCount} 含磁力 / ${torOnly} 纯种子) · 显示 ${filtered.length} 项`;
+    }
+    renderReleaseCards(listEl, filtered, state.detailTargetCat, () => applyDetailFilters());
+  }
+
   // ---------- Releases & Direct Search ----------
-  function renderReleaseCards(container, items, forcedCategory = null) {
+  function releaseHasMagnet(r) {
+    return Boolean(r.hasMagnet || r.linkType === 'magnet' || r.magnetUrl);
+  }
+
+  function releaseHasTorrent(r) {
+    return Boolean(r.hasTorrent || r.downloadUrl);
+  }
+
+  function protocolTagHtml(r) {
+    const hasMag = releaseHasMagnet(r);
+    const hasTor = releaseHasTorrent(r);
+    if (hasMag && hasTor) return '<span class="rel-tag proto-magnet">Magnet / Torrent</span>';
+    if (hasMag) return '<span class="rel-tag proto-magnet">Magnet</span>';
+    return '<span class="rel-tag proto-torrent">Torrent</span>';
+  }
+
+  function buildReleaseRowHtml(r, idx, isPrimaryGroup, forcedCategory) {
+    const b = r.badges || {};
+    const grabbed = state.grabbedGuids.has(r.guid);
+    const targetCat = forcedCategory || (r.isTv ? 'tv' : 'movies');
+    const isTopPick = isPrimaryGroup && idx === 0 && r.lgC5Good && r.lgC5Score >= 2000;
+    const resLabel = b.resolution && b.remux
+      ? `${b.resolution} REMUX`
+      : b.resolution || (b.remux ? 'REMUX' : '');
+    const audioLabel = b.truehd
+      ? `TrueHD${b.atmos ? ' Atmos' : ''}`
+      : b.ddp
+        ? `DD+${b.atmos ? ' Atmos' : ''}`
+        : '';
+
+    return `
+      <article class="release-row ${isTopPick ? 'is-top-pick' : ''}">
+        <div class="release-main">
+          <div class="release-title">${esc(r.title)}</div>
+          <div class="release-meta">
+            ${isTopPick ? '<span class="rel-tag pick">首选直出</span>' : ''}
+            ${protocolTagHtml(r)}
+            ${resLabel ? `<span class="rel-tag spec">${esc(resLabel)}</span>` : ''}
+            ${b.dolbyVision ? '<span class="rel-tag gold">Dolby Vision</span>' : b.hdr ? '<span class="rel-tag gold">HDR</span>' : ''}
+            ${audioLabel ? `<span class="rel-tag spec">${esc(audioLabel)}</span>` : ''}
+            ${b.pureDts ? '<span class="rel-tag dts">纯 DTS</span>' : ''}
+            <span class="rel-indexer">${esc(r.indexer)}</span>
+          </div>
+        </div>
+        <div class="release-metrics">
+          <span class="release-size">${fmtBytes(r.sizeBytes)}</span>
+          <span class="release-seeders">
+            <span class="seeder-dot ${r.seeders < 20 ? 'low' : ''}"></span>
+            <span>${r.seeders} 做种</span>
+          </span>
+        </div>
+        <div class="release-actions">
+          ${grabbed
+            ? '<button type="button" class="btn btn-sm btn-glass" data-goto-downloads>已推送 · 看队列 →</button>'
+            : `<button type="button" class="btn btn-sm ${isTopPick ? 'btn-primary' : 'btn-glass'}" data-grab-idx="${idx}" data-grab-group="${isPrimaryGroup ? 'good' : 'dts'}" data-grab-cat="${targetCat}">
+                ${targetCat === 'tv' ? '下到剧集' : '下到电影'}
+              </button>`}
+        </div>
+      </article>
+    `;
+  }
+
+  function renderReleaseCards(container, items, forcedCategory = null, onUpdated = null) {
     if (!items || !items.length) {
-      container.innerHTML = `<div class="empty-box">未找到匹配的蓝光种子，建议精简英文片名或去掉年份重试。</div>`;
+      container.innerHTML = `<div class="empty-box">未找到匹配的片源，可尝试放宽筛选条件或精简片名重试。</div>`;
       return;
     }
 
-    container.innerHTML = items.map((r, idx) => {
-      const b = r.badges || {};
-      const grabbed = state.grabbedGuids.has(r.guid);
-      const targetCat = forcedCategory || (r.isTv ? 'tv' : 'movies');
-      const isTopPick = idx === 0 && r.lgC5Good && r.lgC5Score >= 2000;
-      const cardCls = isTopPick
-        ? 'recommended beam-border beam-ok'
-        : r.lgC5Good && r.lgC5Score >= 1500
-          ? 'recommended'
-          : !r.lgC5Good
-            ? 'penalized'
-            : '';
-      return `
-        <article class="release-card ${cardCls}">
-          <div class="release-main">
-            <div class="release-title">${esc(r.title)}</div>
-            <div class="release-meta">
-              ${b.resolution ? `<span class="spec-badge uhd">${esc(b.resolution)}</span>` : ''}
-              ${b.remux ? `<span class="spec-badge uhd">REMUX</span>` : ''}
-              ${b.dolbyVision ? `<span class="spec-badge dv">Dolby Vision</span>` : b.hdr ? `<span class="spec-badge dv">HDR</span>` : ''}
-              ${b.truehd ? `<span class="spec-badge truehd">TrueHD${b.atmos ? ' Atmos' : ''}</span>` : b.ddp ? `<span class="spec-badge truehd">DD+</span>` : ''}
-              ${b.pureDts ? `<span class="spec-badge dts">纯 DTS 降权</span>` : ''}
-              <span class="spec-badge">${esc(r.indexer)}</span>
-              <span style="color:var(--text-muted)">${fmtBytes(r.sizeBytes)}</span>
-              <span style="color:var(--ok)">↑ ${r.seeders} 做种</span>
-              <span style="color:${r.lgC5Good ? 'var(--text)' : 'var(--danger)'};font-weight:600">${esc(r.lgC5Tag)}</span>
-            </div>
+    const goodItems = items.filter((r) => r.lgC5Good);
+    const dtsItems = items.filter((r) => !r.lgC5Good);
+
+    let html = '';
+    if (goodItems.length) {
+      html += `<div class="release-group">${goodItems.map((r, i) => buildReleaseRowHtml(r, i, true, forcedCategory)).join('')}</div>`;
+    }
+    if (dtsItems.length) {
+      html += `
+        <div class="release-dts-section">
+          <div class="release-dts-head">
+            <span>纯 DTS 音轨（LG OLED C5 无法直通）</span>
+            <span>${dtsItems.length} 项</span>
           </div>
-          <div class="release-actions">
-            ${grabbed
-              ? `<button type="button" class="btn btn-sm btn-glass" data-goto-downloads>已推送 · 看队列 →</button>`
-              : `<button type="button" class="btn btn-sm ${r.lgC5Good ? 'btn-primary' : 'btn-glass'}" data-grab-idx="${idx}" data-grab-cat="${targetCat}">
-                  ${targetCat === 'tv' ? '下到剧集' : '下到电影'}
-                </button>`}
-          </div>
-        </article>
+          <div class="release-group is-muted">${dtsItems.map((r, i) => buildReleaseRowHtml(r, i, false, forcedCategory)).join('')}</div>
+        </div>
       `;
-    }).join('');
+    }
+    container.innerHTML = html;
 
     $$('[data-goto-downloads]', container).forEach((b) => {
       b.addEventListener('click', () => {
@@ -1420,11 +1523,13 @@
 
     $$('[data-grab-idx]', container).forEach((btn) => {
       btn.addEventListener('click', async () => {
-        const rel = items[Number(btn.dataset.grabIdx)];
+        const list = btn.dataset.grabGroup === 'dts' ? dtsItems : goodItems;
+        const rel = list[Number(btn.dataset.grabIdx)];
+        if (!rel) return;
         const cat = btn.dataset.grabCat;
         const url = rel.magnetUrl || rel.downloadUrl || '';
         btn.disabled = true;
-        btn.textContent = '唤醒 qB...';
+        btn.textContent = releaseHasMagnet(rel) ? '唤醒 qB...' : '解析中...';
         try {
           const res = await api('/api/qb/grab', {
             method: 'POST',
@@ -1432,7 +1537,8 @@
           });
           state.grabbedGuids.add(rel.guid);
           toast(res.message || '已推送至 qBittorrent');
-          renderReleaseCards(container, items, forcedCategory);
+          if (onUpdated) onUpdated();
+          else renderReleaseCards(container, items, forcedCategory);
           refreshStatus();
         } catch (e) {
           toast(e.message, 'err');
@@ -1441,6 +1547,21 @@
         }
       });
     });
+  }
+
+  function populateIndexerFilter(items) {
+    const sel = $('#filter-indexer');
+    if (!sel) return;
+    const counts = new Map();
+    items.forEach((r) => {
+      const name = r.indexer || 'Prowlarr';
+      counts.set(name, (counts.get(name) || 0) + 1);
+    });
+    const sorted = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+    sel.innerHTML = `<option value="">全部索引站${items.length ? ` (${items.length})` : ''}</option>`
+      + sorted.map(([name, cnt]) => `<option value="${esc(name)}">${esc(name)} (${cnt})</option>`).join('');
+    state.directFilters.indexer = '';
+    sel.value = '';
   }
 
   async function runDirectSearch(query) {
@@ -1453,8 +1574,8 @@
     try {
       const items = await api(`/api/search?q=${encodeURIComponent(q)}&category=${state.directCat}`);
       state.directResults = items;
+      populateIndexerFilter(items);
       applyDirectFilters();
-      metaEl.textContent = `共返回 ${items.length} 条结果（按 LG C5 评分与做种数排序）`;
       refreshStatus();
     } catch (e) {
       listEl.innerHTML = `<div class="empty-box">搜索失败：${esc(e.message)}</div>`;
@@ -1463,14 +1584,24 @@
   }
 
   function applyDirectFilters() {
-    const c5Only = $('#filter-c5-only').checked;
-    const only4k = $('#filter-4k-only').checked;
-    const filtered = state.directResults.filter((r) => {
-      if (c5Only && !r.lgC5Good) return false;
-      if (only4k && r.badges?.resolution !== '4K') return false;
+    const all = state.directResults || [];
+    const f = state.directFilters;
+    const filtered = all.filter((r) => {
+      if (f.magnetOnly && !releaseHasMagnet(r)) return false;
+      if (f.only4k && r.badges?.resolution !== '4K') return false;
+      if (f.hideDts && !r.lgC5Good) return false;
+      if (f.indexer && (r.indexer || 'Prowlarr') !== f.indexer) return false;
       return true;
     });
-    renderReleaseCards($('#direct-search-results'), filtered, null);
+    const metaEl = $('#direct-search-meta');
+    if (metaEl && all.length) {
+      const magCount = all.filter(releaseHasMagnet).length;
+      const torOnly = all.length - magCount;
+      metaEl.textContent = `共 ${all.length} 项 (${magCount} 含磁力 / ${torOnly} 纯种子) · 显示 ${filtered.length} 项`;
+    } else if (metaEl) {
+      metaEl.textContent = '共返回 0 项';
+    }
+    renderReleaseCards($('#direct-search-results'), filtered, null, () => applyDirectFilters());
   }
 
   // ---------- Downloads Tab (Diffed In-Place DOM Updates, Zero Poll Flicker) ----------
@@ -1785,8 +1916,22 @@
         if ($('#direct-search-input').value.trim()) runDirectSearch();
       });
     });
-    $('#filter-c5-only').addEventListener('change', applyDirectFilters);
-    $('#filter-4k-only').addEventListener('change', applyDirectFilters);
+    const wireFilterPill = (selector, key) => {
+      const btn = $(selector);
+      if (!btn) return;
+      btn.addEventListener('click', () => {
+        state.directFilters[key] = !state.directFilters[key];
+        btn.dataset.on = String(state.directFilters[key]);
+        applyDirectFilters();
+      });
+    };
+    wireFilterPill('#filter-magnet-only', 'magnetOnly');
+    wireFilterPill('#filter-4k-only', 'only4k');
+    wireFilterPill('#filter-c5-only', 'hideDts');
+    $('#filter-indexer').addEventListener('change', (ev) => {
+      state.directFilters.indexer = ev.target.value;
+      applyDirectFilters();
+    });
 
     // Download controls
     $('#dl-refresh-btn').addEventListener('click', loadDownloads);
