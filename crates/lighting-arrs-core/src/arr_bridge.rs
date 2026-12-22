@@ -816,7 +816,9 @@ pub async fn grab_release_to_qb(
     match resolve_download_url(trimmed).await {
         Some(ResolvedGrab::Magnet(magnet)) => {
             qb_add_url(http, cfg, &magnet, cat).await?;
-            Ok(format!("已从代理截获磁力并推送至 qBittorrent ({cat}): {title}"))
+            Ok(format!(
+                "已从代理截获磁力并推送至 qBittorrent ({cat}): {title}"
+            ))
         }
         Some(ResolvedGrab::TorrentBytes(bytes)) => {
             qb_add_torrent_bytes(http, cfg, &bytes, cat).await?;
@@ -865,7 +867,10 @@ mod tests {
             Some(hash),
         );
         assert_eq!(dl.as_deref(), Some("http://127.0.0.1:9696/1/download?id=1"));
-        assert_eq!(norm_hash.as_deref(), Some("3a9c7d14e5f802b19a6c4d8e2f107b3c9d5e1a44"));
+        assert_eq!(
+            norm_hash.as_deref(),
+            Some("3a9c7d14e5f802b19a6c4d8e2f107b3c9d5e1a44")
+        );
         let mag_str = mag.expect("magnet should be synthesized from infoHash");
         let expected_prefix = "magnet:?xt=urn:btih:3a9c7d14e5f802b19a6c4d8e2f107b3c9d5e1a44";
         assert!(mag_str.starts_with(expected_prefix));
