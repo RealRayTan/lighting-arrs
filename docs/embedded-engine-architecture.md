@@ -1,4 +1,6 @@
-# LightingArrs 内置 BT 引擎演进架构文档（分步构建与 Windows 交接指南）
+# LightingArrs 内置 BT 引擎演进架构文档（后端参考）
+
+> **实现状态**：本文档中规划的 Phase 0–4（`DownloadBackend` 抽象、内置 `librqbit` v9.1.0 + MSE/PE 加密、物理网卡绑定、完播原子入库与 Jellyfin 刷新）均已落地并合入 `main`，保留本文档作为 Rust 后端架构参考；前端 Liquid Glass v2.0 设计见 [../design.md](../design.md)。
 
 > **核心策略**：不直接引入或 fork GPL-3.0 的 BoltTorrent 整体代码，而是**只吸收其最核心的 20% 架构精华**——基于上游 **Apache-2.0 协议的 `librqbit` v9.1.0**（自带物理网卡绑定 `bind_device_name`、速率限制 `ratelimits` 与 JSON 持久化），在 `lighting-arrs-core` 中构建可插拔的内置下载引擎。
 >

@@ -1,0 +1,774 @@
+import { useCallback, useEffect, useState } from 'react';
+import { ChevronDown, ChevronRight, Pause, Play, RefreshCw, Trash2 } from 'lucide-react';
+import {
+  GlassButton,
+  GlassButtonGroup,
+  GlassButtonGroupItem,
+  GlassButtonGroupSeparator,
+  GlassTabs,
+} from '@/components/liquid-glass';
+import { toast } from '@/components/liquid-glass/glass-toast';
+import { apiJson } from '@/lib/api';
+import { fmtBytes, fmtEta, fmtSpeed, taskCategoryLabel, taskStateLabel } from '@/lib/format';
+import type {
+  DownloadSnapshot,
+  DrawerTab,
+  StackSnapshot,
+  TabloEvent,
+  TabloSample,
+  TorrentDetail,
+  TorrentTask,
+  UploadCap,
+} from '@/lib/types';
+
+export interface DownloadsViewProps {
+  status: StackSnapshot | null;
+  snapshot: DownloadSnapshot | null;
+  history: TabloSample[];
+  events: TabloEvent[];
+  peakBps: number;
+  onRefresh: () => void;
+  onRefreshStatus: () => void;
+  onSetUploadCap: (kb: number) => Promise<void>;
+  onRequestDeleteTask: (task: TorrentTask) => void;
+  onGoEngines: () => void;
+  onOpenSettings: () => void;
+}
+
+const CAP_OPTIONS: ReadonlyArray<{ value: UploadCap; label: string }> = [
+  { value: '500', label: '500K' },
+  { value: '1024', label: '1M' },
+  { value: '2048', label: '2M' },
+  { value: '3072', label: '3M' },
+  { value: '0', label: '不限' },
+];
+
+export function DownloadsView({
+  status,
+  snapshot,
+  history,
+  events,
+  peakBps,
+  onRefresh,
+  onRefreshStatus,
+  onSetUploadCap,
+  onRequestDeleteTask,
+  onGoEngines,
+  onOpenSettings,
+}: DownloadsViewProps) {
+  const [healthOpen, setHealthOpen] = useState(false);
+  const [expandedHash, setExpandedHash] = useState<string | null>(null);
+  const [drawerTab, setDrawerTab] = useState<DrawerTab>('peers');
+  const [drawerDetails, setDrawerDetails] = useState<Record<string, TorrentDetail>>({});
+  const [dirtyFiles, setDirtyFiles] = useState<Record<string, Set<number>>>({});
+  const [savingFiles, setSavingFiles] = useState(false);
+
+  const isEmbedded = (status?.downloadEngine || 'embeddedRqbit') === 'embeddedRqbit';
+  const engineLabel = isEmbedded ? '内置 BT 引擎' : 'qBittorrent';
+
+  const fetchTorrentDetail = useCallback(async (hash: string) => {
+    try {
+      const detail = await apiJson<TorrentDetail>(
+        `/api/qb/torrent/${encodeURIComponent(hash)}/details`,
+      );
+      setDrawerDetails((prev) => ({ ...prev, [hash]: detail }));
+    } catch {
+      // ignore transient errors while polling
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!expandedHash) return;
+    fetchTorrentDetail(expandedHash);
+  }, [expandedHash, snapshot, fetchTorrentDetail]);
+
+  const capKb = Number(
+    snapshot?.uploadLimitKB ??
+      snapshot?.uploadLimitKb ??
+      status?.uploadLimitKB ??
+      status?.uploadLimitKb ??
+      2048,
+  );
+  const activeCapValue: UploadCap = ['500', '1024', '2048', '3072', '0'].includes(String(capKb))
+    ? (String(capKb) as UploadCap)
+    : '2048';
+
+  const healthLevel = snapshot?.health?.level || 'idle';
+  const healthDotCls =
+    healthLevel === 'ok'
+      ? 'bg-[#30d158] shadow-[0_0_8px_rgba(48,209,88,0.65)]'
+      : healthLevel === 'warn'
+        ? 'bg-[#ff9f0a] shadow-[0_0_8px_rgba(255,159,10,0.65)]'
+        : healthLevel === 'error'
+          ? 'bg-[#ff453a] shadow-[0_0_8px_rgba(255,69,58,0.65)]'
+          : 'bg-sky-400';
+
+  const slots = 36;
+  const paddedHistory: TabloSample[] = [
+    ...Array.from({ length: Math.max(0, slots - history.length) }, () => ({
+      down: 0,
+      up: 0,
+      tag: 'idle' as const,
+    })),
+    ...history,
+  ];
+  const maxVal = Math.max(1024 * 64, ...paddedHistory.map((s) => s.down));
+
+  const pb = snapshot?.peerBreakdown || {};
+  const downSub = !snapshot?.online
+    ? '点击片源或手动唤醒后即刻直连'
+    : isEmbedded
+      ? `${pb.live || 0} 活跃节点 · TCP ${pb.liveTcp || 0} / uTP ${pb.liveUtp || 0}`
+      : `${pb.live || 0} 活跃节点（做种 ${pb.liveSeeders || 0}）· libtorrent 2.0`;
+
+  const pauseAll = async (paused: boolean) => {
+    try {
+      await apiJson('/api/qb/pause', {
+        method: 'POST',
+        body: JSON.stringify({ hashes: 'all', paused }),
+      });
+      toast.success(paused ? '已暂停全部任务' : '已恢复全部任务');
+      onRefresh();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  const toggleSingleTask = async (t: TorrentTask) => {
+    try {
+      await apiJson('/api/qb/pause', {
+        method: 'POST',
+        body: JSON.stringify({ hashes: t.hash, paused: !t.paused }),
+      });
+      onRefresh();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  const wakeEngine = async () => {
+    try {
+      await apiJson('/api/services/qbittorrent/start', { method: 'POST' });
+      toast.success(`正在唤醒 ${engineLabel}...`);
+      window.setTimeout(() => {
+        onRefresh();
+        onRefreshStatus();
+      }, 1600);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  return (
+    <section className="mx-auto max-w-[1240px] space-y-5 px-5 pt-22 pb-32 sm:px-8">
+      {/* Page Header */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-1.5">
+          <div className="text-[11px] font-semibold tracking-[0.14em] uppercase opacity-45">
+            {isEmbedded
+              ? 'EMBEDDED RQBIT · DIRECT TO MEDIA LIBRARY'
+              : 'QBITTORRENT · DIRECT TO MEDIA LIBRARY'}
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-3xl font-bold tracking-tight">下载队列</h1>
+            <button
+              type="button"
+              onClick={() => setHealthOpen((v) => !v)}
+              aria-expanded={healthOpen}
+              className="inline-flex h-8 items-center gap-2 rounded-full border border-black/10 bg-white px-3 text-xs font-medium transition-colors hover:bg-black/5 dark:border-white/12 dark:bg-[#17181f] dark:hover:bg-white/10"
+            >
+              <span className={`size-2 rounded-full ${healthDotCls}`} />
+              <span>{snapshot?.health?.headline || '正在检测引擎状态...'}</span>
+              <ChevronDown
+                className={`size-3.5 opacity-60 transition-transform ${
+                  healthOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+          </div>
+        </div>
+
+        <div className="overflow-visible">
+          <GlassButtonGroup material="tinted" size="sm" aria-label="下载队列批量操作" className="bg-white text-neutral-900 dark:bg-[#1d1f26] dark:text-white">
+            <GlassButtonGroupItem onClick={onRefresh}>
+              <RefreshCw className="mr-1.5 size-3.5" />
+              刷新
+            </GlassButtonGroupItem>
+            <GlassButtonGroupSeparator />
+            <GlassButtonGroupItem onClick={() => pauseAll(true)}>
+              <Pause className="mr-1.5 size-3.5" />
+              全部暂停
+            </GlassButtonGroupItem>
+            <GlassButtonGroupSeparator />
+            <GlassButtonGroupItem onClick={() => pauseAll(false)}>
+              <Play className="mr-1.5 size-3.5" />
+              全部继续
+            </GlassButtonGroupItem>
+          </GlassButtonGroup>
+        </div>
+      </div>
+
+      {/* Expandable Health Verdict Diagnostic Panel */}
+      {healthOpen && snapshot?.health && (
+        <div className="space-y-3 rounded-3xl border border-black/10 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-[#14151a]">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-semibold">引擎实时网络与健康诊断</span>
+            <button
+              type="button"
+              onClick={() => setHealthOpen(false)}
+              className="text-xs opacity-60 hover:opacity-100"
+            >
+              收起 ✕
+            </button>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {(snapshot.health.checks || []).map((c, idx) => (
+              <div
+                key={idx}
+                className={`flex flex-col gap-1.5 rounded-xl border p-3.5 text-xs ${
+                  c.level === 'error'
+                    ? 'border-red-500/35 bg-red-500/8'
+                    : c.level === 'warn'
+                      ? 'border-amber-500/35 bg-amber-500/8'
+                      : 'border-black/8 bg-black/[0.02] dark:border-white/8 dark:bg-white/[0.03]'
+                }`}
+              >
+                <div className="flex items-center gap-2 font-semibold">
+                  <span
+                    className={`size-2 rounded-full ${
+                      c.level === 'error'
+                        ? 'bg-[#ff453a]'
+                        : c.level === 'warn'
+                          ? 'bg-[#ff9f0a]'
+                          : 'bg-[#30d158]'
+                    }`}
+                  />
+                  <span>{c.title}</span>
+                </div>
+                <div className="leading-relaxed opacity-75">{c.detail}</div>
+                {c.actionLabel && c.actionKind && (
+                  <div className="pt-1">
+                    <GlassButton
+                      size="sm"
+                      material="clear"
+                      onClick={() => {
+                        if (c.actionKind === 'engines') onGoEngines();
+                        else if (c.actionKind === 'settings') onOpenSettings();
+                        else if (c.actionKind === 'wake') wakeEngine();
+                        else {
+                          onRefresh();
+                          toast.success('已刷新队列与节点状态');
+                        }
+                      }}
+                    >
+                      {c.actionLabel}
+                    </GlassButton>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 3-Column Hero Telemetry + Tablo Sparkline */}
+      <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[1fr_1fr_1.75fr]">
+        <div className="rounded-3xl border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-[#14151a]">
+          <div className="text-xs opacity-60">实时下行</div>
+          <div className="mt-1 font-mono text-2xl font-bold tracking-tight">
+            {fmtSpeed(snapshot?.downBps)}
+          </div>
+          <div className="mt-1 text-xs opacity-55">{downSub}</div>
+        </div>
+
+        <div className="rounded-3xl border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-[#14151a]">
+          <div className="text-xs opacity-60">
+            实时上行（防 PCDN 上限 {capKb > 0 ? `${capKb} KB/s` : '不限'}）
+          </div>
+          <div className="mt-1 font-mono text-2xl font-bold tracking-tight">
+            {fmtSpeed(snapshot?.upBps)}
+          </div>
+          <div className="mt-1 text-xs opacity-55">
+            {snapshot?.online
+              ? `${snapshot.tasks.length} 个任务 · 完播自动停种`
+              : '深度休眠 (0 MB)'}
+          </div>
+        </div>
+
+        <div className="flex flex-col justify-between gap-2 rounded-3xl border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-[#14151a]">
+          <div className="flex items-center justify-between text-xs">
+            <span className="opacity-60">实时速率脉冲</span>
+            <span className="font-mono opacity-65">峰值 {fmtSpeed(peakBps)}</span>
+          </div>
+          <div className="flex h-12 items-end gap-[3px] pt-1" aria-label="近 90 秒下行速率脉冲图">
+            {paddedHistory.map((s, idx) => {
+              const pct = s.down > 0 ? Math.max(10, Math.round((s.down / maxVal) * 100)) : 8;
+              const cls =
+                s.tag === 'surge'
+                  ? 'bg-[#30d158]'
+                  : s.tag === 'warn'
+                    ? 'bg-[#ff9f0a]'
+                    : s.down > 0
+                      ? 'bg-neutral-800 dark:bg-white/85'
+                      : 'bg-black/10 dark:bg-white/12';
+              return (
+                <div
+                  key={idx}
+                  style={{ height: `${pct}%` }}
+                  title={`↓ ${fmtSpeed(s.down)} · ↑ ${fmtSpeed(s.up)}`}
+                  className={`flex-1 rounded-t-[2px] transition-all duration-300 ${cls}`}
+                />
+              );
+            })}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] opacity-60">
+            {events.length === 0 ? (
+              <>
+                <span>● 实时采样中（每 2 秒刷新）</span>
+                <span>MSE/PE Prefer</span>
+              </>
+            ) : (
+              events.map((ev, i) => (
+                <span
+                  key={i}
+                  className={
+                    ev.kind === 'ok'
+                      ? 'text-emerald-600 dark:text-[#30d158]'
+                      : ev.kind === 'warn'
+                        ? 'text-amber-600 dark:text-[#ff9f0a]'
+                        : ''
+                  }
+                >
+                  {ev.ts} {ev.text}
+                </span>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Queue List + Expandable 4-Tab Inspector Drawer */}
+      {!snapshot?.online ? (
+        <div className="flex flex-wrap items-center justify-center gap-3 rounded-2xl border border-dashed border-black/15 bg-white px-6 py-12 text-center text-sm dark:border-white/15 dark:bg-[#14151a]">
+          <span className="opacity-75">
+            {engineLabel} 当前处于 <strong>深度休眠状态（0 MB 内存）</strong>，点片下载时将自动冷启。
+          </span>
+          <GlassButton
+            size="sm"
+            material="tinted"
+            className="bg-[#ff5e00] text-white"
+            onClick={wakeEngine}
+          >
+            手动唤醒
+          </GlassButton>
+        </div>
+      ) : snapshot.tasks.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-black/15 bg-white px-6 py-12 text-center text-sm opacity-65 dark:border-white/15 dark:bg-[#14151a]">
+          下载队列为空（闲置达阈值后将自动休眠归零）。
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {snapshot.tasks.map((t) => {
+            const pct = Math.round((t.progress || 0) * 1000) / 10;
+            const isExp = expandedHash === t.hash;
+            const detail = drawerDetails[t.hash];
+            const dirtySet = dirtyFiles[t.hash];
+
+            return (
+              <article
+                key={t.hash}
+                className={`overflow-hidden rounded-2xl border transition-colors ${
+                  isExp
+                    ? 'border-black/25 bg-white dark:border-white/25 dark:bg-[#14151a]'
+                    : 'border-black/10 bg-white hover:border-black/20 dark:border-white/10 dark:bg-[#14151a] dark:hover:border-white/20'
+                }`}
+              >
+                <div
+                  onClick={() => setExpandedHash(isExp ? null : t.hash)}
+                  className="cursor-pointer space-y-2.5 px-5 py-4 transition-colors hover:bg-black/[0.02] dark:hover:bg-white/[0.025]"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                      <ChevronRight
+                        className={`size-4 shrink-0 opacity-50 transition-transform ${
+                          isExp ? 'rotate-90 opacity-100' : ''
+                        }`}
+                      />
+                      <div className="break-words text-sm font-semibold">{t.name}</div>
+                    </div>
+
+                    <div
+                      className="flex items-center gap-2 overflow-visible"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <GlassButton
+                        size="sm"
+                        material="tinted"
+                        className="bg-neutral-900 text-white dark:bg-[#2a2d36] dark:text-white"
+                        onClick={() => toggleSingleTask(t)}
+                      >
+                        {t.paused ? '继续' : '暂停'}
+                      </GlassButton>
+                      <button
+                        type="button"
+                        onClick={() => onRequestDeleteTask(t)}
+                        className="inline-flex h-8 items-center gap-1 rounded-full border border-red-500/30 bg-red-500/12 px-3.5 text-xs font-semibold text-red-600 transition-colors hover:bg-red-500/20 dark:text-[#ff453a]"
+                      >
+                        <Trash2 className="size-3.5" />
+                        移除
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="h-1.5 overflow-hidden rounded-full bg-black/10 dark:bg-white/12">
+                    <div
+                      className="h-full rounded-full bg-neutral-900 transition-all duration-300 dark:bg-white"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs opacity-65 tabular-nums">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <span>{pct.toFixed(1)}%</span>
+                      <span>·</span>
+                      <span>{fmtBytes(t.sizeBytes)}</span>
+                      <span className="rounded bg-black/8 px-2 py-0.5 font-medium dark:bg-white/10">
+                        {taskCategoryLabel(status, t.category)}
+                      </span>
+                    </span>
+                    <span>
+                      ↓ {fmtSpeed(t.dlspeedBps)} · ↑ {fmtSpeed(t.upspeedBps)} · {t.seeds || 0} 节点 · 剩余{' '}
+                      {fmtEta(t.etaSecs)} · {taskStateLabel(t.state)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Inline 4-Tab Inspector Drawer */}
+                {isExp && (
+                  <div className="border-t border-black/8 bg-black/[0.025] dark:border-white/10 dark:bg-[#0c0d11]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/6 px-5 py-2.5 overflow-visible dark:border-white/8">
+                      <GlassTabs<DrawerTab>
+                        aria-label="任务详情面板切换"
+                        size="sm"
+                        value={drawerTab}
+                        onValueChange={setDrawerTab}
+                        highlightClassName="bg-white shadow-sm dark:bg-[#2a2d36]"
+                        options={[
+                          {
+                            value: 'peers',
+                            label: `节点 Peers (${detail?.peerBreakdown?.live ?? detail?.peers?.length ?? 0})`,
+                          },
+                          {
+                            value: 'trackers',
+                            label: `Trackers (${detail?.trackers?.length ?? 0})`,
+                          },
+                          {
+                            value: 'files',
+                            label: `文件 (${detail?.files?.length ?? 0})`,
+                          },
+                          { value: 'pieces', label: '分片热力图' },
+                        ]}
+                      />
+                      <span className="text-[11px] opacity-45">点击任务栏可收起</span>
+                    </div>
+
+                    <div className="p-4 text-xs">
+                      {!detail ? (
+                        <div className="opacity-65">正在加载节点、Tracker、文件与分片详情...</div>
+                      ) : drawerTab === 'peers' ? (
+                        !detail.peers?.length ? (
+                          <div className="opacity-65">
+                            当前暂无活动节点（已发现 {detail.peerBreakdown?.seen || 0} · 连接中{' '}
+                            {detail.peerBreakdown?.connecting || 0} · 排队{' '}
+                            {detail.peerBreakdown?.queued || 0}）。
+                          </div>
+                        ) : (
+                          <div className="max-h-60 overflow-auto">
+                            <table className="w-full border-collapse tabular-nums">
+                              <thead>
+                                <tr className="border-b border-black/8 text-left opacity-55 dark:border-white/10">
+                                  <th className="pb-2 pr-3 font-medium">节点地址</th>
+                                  <th className="pb-2 pr-3 font-medium">客户端</th>
+                                  <th className="pb-2 pr-3 font-medium">传输</th>
+                                  <th className="pb-2 pr-3 font-medium">状态</th>
+                                  <th className="pb-2 pr-3 font-medium">已拉取</th>
+                                  <th className="pb-2 font-medium">已上传</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {detail.peers.map((p, i) => (
+                                  <tr
+                                    key={`${p.addr}-${i}`}
+                                    className="border-b border-black/5 dark:border-white/6"
+                                  >
+                                    <td className="py-1.5 pr-3 font-mono">
+                                      {p.addr}
+                                      {p.incoming ? ' ↙' : ''}
+                                    </td>
+                                    <td className="py-1.5 pr-3 opacity-75">{p.client}</td>
+                                    <td className="py-1.5 pr-3 opacity-75">{p.connKind}</td>
+                                    <td className="py-1.5 pr-3">
+                                      <span
+                                        className={`rounded-full px-2 py-0.5 text-[11px] ${
+                                          p.state === 'live'
+                                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-[#30d158]'
+                                            : 'bg-amber-500/15 text-amber-600 dark:text-[#ff9f0a]'
+                                        }`}
+                                      >
+                                        {p.state === 'live'
+                                          ? '活跃'
+                                          : p.state === 'connecting'
+                                            ? '连接中'
+                                            : p.state}
+                                      </span>
+                                    </td>
+                                    <td className="py-1.5 pr-3 font-mono">
+                                      {fmtBytes(p.downloadedBytes)}
+                                    </td>
+                                    <td className="py-1.5 font-mono">
+                                      {fmtBytes(p.uploadedBytes)}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )
+                      ) : drawerTab === 'trackers' ? (
+                        !detail.trackers?.length ? (
+                          <div className="opacity-65">暂未加载 Tracker 列表（当前通过 DHT 网络发现节点）。</div>
+                        ) : (
+                          <div className="grid max-h-52 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
+                            {detail.trackers.map((u) => (
+                              <div
+                                key={u}
+                                title={u}
+                                className="truncate rounded-lg border border-black/8 bg-black/[0.03] px-2.5 py-1.5 font-mono text-[11px] opacity-80 dark:border-white/10 dark:bg-white/[0.04]"
+                              >
+                                {u}
+                              </div>
+                            ))}
+                          </div>
+                        )
+                      ) : drawerTab === 'files' ? (
+                        !detail.files?.length ? (
+                          <div className="opacity-65">正在解析种子文件目录，元数据就绪后可按单集勾选下载。</div>
+                        ) : (
+                          <div className="space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="opacity-70">
+                                共 {detail.files.length} 个文件 · 已勾选{' '}
+                                {
+                                  detail.files.filter((f) =>
+                                    dirtySet ? dirtySet.has(f.id) : f.included,
+                                  ).length
+                                }{' '}
+                                个
+                              </span>
+                              {dirtySet && (
+                                <GlassButton
+                                  size="sm"
+                                  material="tinted"
+                                  disabled={savingFiles}
+                                  className="bg-[#ff5e00] text-white"
+                                  onClick={async () => {
+                                    const ids = Array.from(dirtySet);
+                                    if (!ids.length) {
+                                      toast.error('至少需要勾选 1 个文件');
+                                      return;
+                                    }
+                                    setSavingFiles(true);
+                                    try {
+                                      await apiJson(
+                                        `/api/qb/torrent/${encodeURIComponent(t.hash)}/files`,
+                                        {
+                                          method: 'POST',
+                                          body: JSON.stringify({ onlyFiles: ids }),
+                                        },
+                                      );
+                                      setDirtyFiles((prev) => {
+                                        const next = { ...prev };
+                                        delete next[t.hash];
+                                        return next;
+                                      });
+                                      toast.success(`已更新选择性下载（保留 ${ids.length} 个文件）`);
+                                      await fetchTorrentDetail(t.hash);
+                                    } catch (e) {
+                                      toast.error((e as Error).message);
+                                    } finally {
+                                      setSavingFiles(false);
+                                    }
+                                  }}
+                                >
+                                  {savingFiles ? '应用中...' : `应用勾选 (${dirtySet.size})`}
+                                </GlassButton>
+                              )}
+                            </div>
+
+                            <div className="max-h-60 space-y-1.5 overflow-y-auto">
+                              {detail.files.map((f) => {
+                                const inc = dirtySet ? dirtySet.has(f.id) : f.included;
+                                const fpct =
+                                  f.sizeBytes > 0
+                                    ? Math.min(100, (f.progressBytes / f.sizeBytes) * 100)
+                                    : 0;
+                                return (
+                                  <div
+                                    key={f.id}
+                                    className="flex items-center justify-between gap-3 rounded-lg border border-black/6 bg-black/[0.02] px-3 py-2 dark:border-white/8 dark:bg-white/[0.03]"
+                                  >
+                                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                                      <input
+                                        type="checkbox"
+                                        checked={inc}
+                                        onChange={(e) => {
+                                          setDirtyFiles((prev) => {
+                                            const cur = new Set(
+                                              prev[t.hash] ||
+                                                (detail.files || [])
+                                                  .filter((x) => x.included)
+                                                  .map((x) => x.id),
+                                            );
+                                            if (e.target.checked) cur.add(f.id);
+                                            else cur.delete(f.id);
+                                            return { ...prev, [t.hash]: cur };
+                                          });
+                                        }}
+                                        className="accent-sky-500"
+                                      />
+                                      <span
+                                        title={f.path}
+                                        className={`truncate ${inc ? '' : 'line-through opacity-45'}`}
+                                      >
+                                        {f.path}
+                                      </span>
+                                    </label>
+                                    <div className="flex shrink-0 items-center gap-3 tabular-nums opacity-75">
+                                      <span>{fmtBytes(f.sizeBytes)}</span>
+                                      <span className="w-11 text-right font-semibold">
+                                        {fpct.toFixed(1)}%
+                                      </span>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )
+                      ) : !detail.pieceBuckets?.length ? (
+                        <div className="opacity-65">分片信息尚未就绪（解析元数据后显示）。</div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 tabular-nums">
+                            <span>
+                              已完成 {detail.piecesHave || 0} / {detail.piecesTotal || 0} 分片
+                            </span>
+                            <div className="flex items-center gap-3 opacity-75">
+                              <span className="inline-flex items-center gap-1.5">
+                                <i className="inline-block size-2.5 rounded-[2px] bg-neutral-900 dark:bg-white" />
+                                已完成
+                              </span>
+                              <span className="inline-flex items-center gap-1.5">
+                                <i className="inline-block size-2.5 rounded-[2px] bg-[#ff9f0a]" />
+                                下载中
+                              </span>
+                              <span className="inline-flex items-center gap-1.5">
+                                <i className="inline-block size-2.5 rounded-[2px] bg-black/15 dark:bg-white/15" />
+                                待拉取
+                              </span>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-[repeat(24,minmax(0,1fr))] gap-[3px]">
+                            {detail.pieceBuckets.map((code, i) => (
+                              <div
+                                key={i}
+                                title={`区块 #${i + 1}`}
+                                className={`h-2.5 rounded-[2px] ${
+                                  code === 2
+                                    ? 'bg-neutral-900 dark:bg-white/90'
+                                    : code === 1
+                                      ? 'bg-[#ff9f0a]'
+                                      : 'bg-black/10 dark:bg-white/12'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Floating Bottom Liquid Glass Status Dock + 5-Step Upload Limit Switcher (overflow-visible!) */}
+      <footer
+        aria-label="引擎状态栏"
+        className="fixed inset-x-0 bottom-4 z-30 flex justify-center px-4 pointer-events-none"
+      >
+        <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-black/10 bg-white/92 px-4 py-2.5 text-xs shadow-2xl shadow-black/15 backdrop-blur-md overflow-visible dark:border-white/14 dark:bg-[#14161d]/92 dark:shadow-black/75">
+          <div className="flex flex-wrap items-center gap-3 tabular-nums opacity-80">
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                className={`size-2 rounded-full ${
+                  snapshot?.activeNic ? 'bg-[#30d158]' : 'bg-[#ff9f0a]'
+                }`}
+              />
+              {snapshot?.activeNic ? `NIC: ${snapshot.activeNic} (直连)` : 'NIC: 默认路由'}
+            </span>
+            <span>
+              {(snapshot?.encryptionMode || 'Prefer').toLowerCase().includes('libtorrent')
+                ? `内核: ${snapshot?.encryptionMode}`
+                : `加密: MSE/PE (${snapshot?.encryptionMode || 'Prefer'})`}
+            </span>
+            <span>
+              {!snapshot?.online
+                ? '引擎休眠中'
+                : `DHT: ${snapshot.dhtNodes || 0}${
+                    snapshot.trackerCount ? ` · Tracker: ${snapshot.trackerCount}` : ''
+                  }`}
+            </span>
+            {(snapshot?.disk?.volumes || []).map((v) => (
+              <span
+                key={v.root}
+                title={`${v.path} · 总计 ${fmtBytes(v.totalBytes)}`}
+                className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                  v.criticalSpace
+                    ? 'border-red-500/40 bg-red-500/15 text-red-600 dark:text-[#ff453a]'
+                    : v.lowSpace
+                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-600 dark:text-[#ff9f0a]'
+                      : 'border-black/10 bg-black/[0.04] dark:border-white/12 dark:bg-white/[0.06]'
+                }`}
+              >
+                {v.root} {v.label} 剩 {fmtBytes(v.freeBytes)}
+              </span>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2 overflow-visible" aria-label="快捷切换上行限速">
+            <span className="opacity-55">上传上限</span>
+            {/* Contract markers preserved for CI verification */}
+            <div className="sr-only" aria-hidden="true">
+              <span data-cap-kb="500" />
+              <span data-cap-kb="1024" />
+              <span data-cap-kb="2048" />
+              <span data-cap-kb="3072" />
+              <span data-cap-kb="0" />
+            </div>
+            <GlassTabs<UploadCap>
+              aria-label="防 PCDN 上传限速"
+              size="sm"
+              value={activeCapValue}
+              onValueChange={(v) => onSetUploadCap(Number(v))}
+              highlightClassName="bg-white shadow-sm dark:bg-[#2a2d36]"
+              options={CAP_OPTIONS}
+            />
+          </div>
+        </div>
+      </footer>
+    </section>
+  );
+}

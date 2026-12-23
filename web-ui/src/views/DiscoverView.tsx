@@ -1,0 +1,408 @@
+import { useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Info, Loader2, Pause, Play } from 'lucide-react';
+import { GlassButton, GlassTabs } from '@/components/liquid-glass';
+import { MediaCard3D } from '@/components/shared/MediaCard3D';
+import { pickBackdropPath, tmdbProxyImg } from '@/lib/api';
+import { BRAND_LABELS } from '@/lib/format';
+import type { HomeDiscoverPayload, MediaCard, StackSnapshot } from '@/lib/types';
+
+export interface DiscoverViewProps {
+  home: HomeDiscoverPayload | null;
+  loadingHome: boolean;
+  homeError: string | null;
+  status: StackSnapshot | null;
+  artSeed: number;
+  activeBrand: string | null;
+  brandCards: MediaCard[];
+  loadingBrand: boolean;
+  onSelectBrand: (brandKey: string) => void;
+  onClearBrand: () => void;
+  onOpenTitle: (card: MediaCard, autoSearch: boolean, lockedBackdropPath: string) => void;
+  onOpenSettings: () => void;
+  onGoEngines: () => void;
+}
+
+export function DiscoverView({
+  home,
+  loadingHome,
+  homeError,
+  status,
+  artSeed,
+  activeBrand,
+  brandCards,
+  loadingBrand,
+  onSelectBrand,
+  onClearBrand,
+  onOpenTitle,
+  onOpenSettings,
+  onGoEngines,
+}: DiscoverViewProps) {
+  const [heroIdx, setHeroIdx] = useState(0);
+  const [heroPaused, setHeroPaused] = useState(false);
+
+  const heroItems = home?.hero || [];
+  const safeIdx = heroItems.length > 0 ? heroIdx % heroItems.length : 0;
+  const currentHero = heroItems[safeIdx] || null;
+
+  useEffect(() => {
+    if (heroItems.length <= 1 || heroPaused || activeBrand) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) setHeroIdx((i) => (i + 1) % heroItems.length);
+    }, 9000);
+    return () => window.clearInterval(timer);
+  }, [heroItems.length, heroPaused, activeBrand]);
+
+  const isEmbedded = (status?.downloadEngine || 'embeddedRqbit') === 'embeddedRqbit';
+  const missingEngine =
+    status != null && (!status.prowlarrInstalled || (!isEmbedded && !status.qbInstalled));
+
+  // Brand discovery view
+  if (activeBrand) {
+    return (
+      <section className="mx-auto max-w-[1440px] px-5 pt-22 pb-20 sm:px-12">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-[11px] font-semibold tracking-[0.14em] uppercase opacity-50">
+              STUDIO CURATION · 4K COLLECTION
+            </div>
+            <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
+              {BRAND_LABELS[activeBrand] || activeBrand}
+            </h1>
+          </div>
+          <GlassButton size="sm" material="clear" onClick={onClearBrand}>
+            返回全部推荐
+          </GlassButton>
+        </div>
+
+        {loadingBrand ? (
+          <div className="flex items-center justify-center gap-2 rounded-2xl border border-black/10 bg-white py-20 text-sm opacity-70 dark:border-white/10 dark:bg-[#14151a]">
+            <Loader2 className="size-4 animate-spin" />
+            <span>正在载入厂牌片单与官方片名 Logo...</span>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {brandCards.map((c) => (
+              <MediaCard3D
+                key={`${c.kind}:${c.id}`}
+                card={c}
+                mode="landscape"
+                artSeed={artSeed}
+                inGrid
+                onOpen={(card, bg) => onOpenTitle(card, false, bg)}
+              />
+            ))}
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  const heroBgPath = pickBackdropPath(currentHero, artSeed);
+  const heroBgUrl = tmdbProxyImg(heroBgPath, 'w1280');
+  const heroLogoUrl = tmdbProxyImg(currentHero?.logoPath, 'w500');
+
+  const notifyGlassResample = () => {
+    window.requestAnimationFrame(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+  };
+
+  const shelves = [
+    { id: 'featured', title: '精选 4K 剧照推荐', mode: 'landscape' as const, items: home?.featuredLandscape || [] },
+    { id: 'brands', title: '按流媒体与影业厂牌探索', mode: 'brands' as const, items: [] },
+    {
+      id: 'tv',
+      title: '热门整季剧集',
+      mode: 'landscape' as const,
+      items: (home?.tv || []).filter((c) => c.backdropPath),
+    },
+    { id: 'movies', title: '院线高分电影', mode: 'portrait' as const, items: home?.movies || [] },
+    { id: 'top', title: '影史殿堂 · 必收蓝光原盘', mode: 'portrait' as const, items: home?.topRated || [] },
+  ];
+
+  return (
+    <section className="pb-20">
+      {/* Onboarding Banner when TMDB key isn't configured */}
+      {status && !status.hasTmdbKey && (
+        <div className="mx-auto max-w-[1360px] px-5 pt-22 sm:px-10">
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-black/10 bg-white p-6 shadow-sm dark:border-white/12 dark:bg-[#14151a]">
+            <div>
+              <div className="text-[15px] font-semibold">
+                填入 TMDB API Key，解锁 Apple TV 级 4K 影院海报墙与官方透明片名 Logo
+              </div>
+              <p className="mt-1 text-xs opacity-65">
+                浏览影院页面无需启动 Prowlarr 或 BT 引擎；现在也可直接按 / 搜索蓝光资源。
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 overflow-visible">
+              {missingEngine && (
+                <GlassButton size="sm" material="clear" onClick={onGoEngines}>
+                  一键部署本地引擎
+                </GlassButton>
+              )}
+              <GlassButton
+                size="sm"
+                material="tinted"
+                className="bg-[#ff5e00] text-white"
+                onClick={onOpenSettings}
+              >
+                配置 TMDB Key
+              </GlassButton>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Full-bleed Apple TV Hero — minimalist layout with icon-only detail button beside carousel */}
+      {(currentHero || loadingHome) && (
+        <div className="dark relative h-[clamp(520px,76vh,780px)] w-full overflow-hidden bg-black text-white">
+          {heroBgUrl && (
+            <img
+              key={heroBgUrl}
+              src={heroBgUrl}
+              alt={currentHero?.title || ''}
+              onLoad={notifyGlassResample}
+              className="absolute inset-0 size-full object-cover object-top transition-opacity duration-700"
+            />
+          )}
+
+          <div
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(to top, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.56) 26%, rgba(0,0,0,0.16) 58%, rgba(0,0,0,0.30) 100%)',
+            }}
+          />
+          <div
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(to right, rgba(0,0,0,0.82) 0%, rgba(0,0,0,0.38) 40%, rgba(0,0,0,0.05) 70%, transparent 100%)',
+            }}
+          />
+
+          {currentHero && (
+            <div className="relative z-10 mx-auto flex h-full max-w-[1440px] flex-col justify-end px-6 pb-12 sm:px-14">
+              <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onOpenTitle(currentHero, false, heroBgPath)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onOpenTitle(currentHero, false, heroBgPath);
+                    }
+                  }}
+                  className="max-w-2xl cursor-pointer space-y-3.5 text-left outline-none"
+                >
+                  {/* Unified Read-only Metadata Chips (.lg-chip-meta) */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="lg-chip-meta">4K UHD</span>
+                    <span className="lg-chip-meta">
+                      {currentHero.kind === 'tv' ? '整季剧集' : '院线电影'}
+                    </span>
+                    {currentHero.year && <span className="lg-chip-meta">{currentHero.year}</span>}
+                    {currentHero.rating > 0 && (
+                      <span className="lg-chip-meta">★ {currentHero.rating.toFixed(1)}</span>
+                    )}
+                    {currentHero.originalTitle && currentHero.originalTitle !== currentHero.title && (
+                      <span className="lg-chip-meta !font-medium !opacity-90">
+                        {currentHero.originalTitle}
+                      </span>
+                    )}
+                  </div>
+
+                  {heroLogoUrl ? (
+                    <img
+                      src={heroLogoUrl}
+                      alt={currentHero.title}
+                      className="max-h-[clamp(64px,10vw,112px)] max-w-[min(440px,78vw)] object-contain object-left-bottom drop-shadow-[0_10px_28px_rgba(0,0,0,0.8)]"
+                    />
+                  ) : (
+                    <h1 className="text-4xl font-extrabold tracking-tight text-white drop-shadow sm:text-5xl">
+                      {currentHero.title}
+                    </h1>
+                  )}
+
+                  <p className="line-clamp-2 max-w-xl text-sm leading-relaxed text-white/82">
+                    {currentHero.overview || '探索该片 4K 蓝光原盘、杜比视界与全景声片源。'}
+                  </p>
+                </div>
+
+                {/* Right-bottom Hero controls: icon-only Detail button + Pause + 01..06 GlassTabs */}
+                <div className="flex shrink-0 items-center gap-2.5 self-start overflow-visible lg:self-end">
+                  <GlassButton
+                    size="sm"
+                    material="clear"
+                    title="详情与剧照"
+                    aria-label="详情与剧照"
+                    onClick={() => onOpenTitle(currentHero, false, heroBgPath)}
+                    className="!size-8 !px-0"
+                  >
+                    <Info className="size-4" />
+                  </GlassButton>
+
+                  {heroItems.length > 1 && (
+                    <>
+                      <GlassButton
+                        size="sm"
+                        material="clear"
+                        title={heroPaused ? '继续轮播' : '暂停轮播'}
+                        aria-label={heroPaused ? '继续轮播' : '暂停轮播'}
+                        onClick={() => setHeroPaused((p) => !p)}
+                        className="!size-8 !px-0"
+                      >
+                        {heroPaused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
+                      </GlassButton>
+
+                      <GlassTabs
+                        aria-label="切换推荐影片"
+                        size="sm"
+                        value={String(safeIdx)}
+                        onValueChange={(v) => setHeroIdx(Number(v))}
+                        className="border border-white/18 bg-black/55 backdrop-blur-md [&_button]:text-white/75 [&_button[aria-checked=true]]:text-white"
+                        highlightClassName="bg-[#2c303b]"
+                        options={heroItems.map((_, i) => ({
+                          value: String(i),
+                          label: `0${i + 1}`,
+                        }))}
+                      />
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Shelves cleanly below Hero */}
+      <div className="relative z-10 mx-auto max-w-[1440px] space-y-10 px-6 pt-8 sm:px-14">
+        {loadingHome && (
+          <div className="flex items-center justify-center gap-2 rounded-2xl border border-black/10 bg-white py-16 text-sm opacity-75 dark:border-white/10 dark:bg-[#14151a]">
+            <Loader2 className="size-4 animate-spin" />
+            <span>正在载入 4K 影院海报墙与官方片名 Logo...</span>
+          </div>
+        )}
+
+        {homeError && (
+          <div className="rounded-2xl border border-red-500/30 bg-red-500/10 px-5 py-4 text-sm text-red-500">
+            TMDB 加载失败：{homeError}
+          </div>
+        )}
+
+        {!loadingHome &&
+          home?.configured &&
+          shelves.map((shelf) => {
+            if (shelf.mode === 'brands') {
+              return (
+                <section key={shelf.id} className="space-y-3.5">
+                  <h2 className="text-lg font-bold tracking-tight">{shelf.title}</h2>
+                  {/* Unified interactive glass pill buttons (.lg-pill-btn) */}
+                  <div className="flex flex-wrap gap-2.5">
+                    {Object.entries(BRAND_LABELS).map(([k, label]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => onSelectBrand(k)}
+                        className="lg-pill-btn h-10 px-5 font-semibold"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              );
+            }
+
+            if (!shelf.items.length) return null;
+            return (
+              <ShelfRow
+                key={shelf.id}
+                title={shelf.title}
+                mode={shelf.mode}
+                items={shelf.items}
+                artSeed={artSeed}
+                onOpenTitle={(card, bg) => onOpenTitle(card, false, bg)}
+              />
+            );
+          })}
+      </div>
+    </section>
+  );
+}
+
+function ShelfRow({
+  title,
+  mode,
+  items,
+  artSeed,
+  onOpenTitle,
+}: {
+  title: string;
+  mode: 'landscape' | 'portrait';
+  items: MediaCard[];
+  artSeed: number;
+  onOpenTitle: (card: MediaCard, bg: string) => void;
+}) {
+  const rowRef = useRef<HTMLDivElement>(null);
+
+  const scrollByDir = (dir: -1 | 1) => {
+    const el = rowRef.current;
+    if (!el) return;
+    el.scrollBy({
+      left: dir * Math.max(520, el.clientWidth * 0.78),
+      behavior: 'smooth',
+    });
+  };
+
+  return (
+    <section className="group/shelf space-y-2">
+      <h2 className="text-lg font-bold tracking-tight text-neutral-900 dark:text-white/95">
+        {title}
+      </h2>
+      <div className="relative">
+        <div className="pointer-events-none absolute top-[40%] left-2 z-20 -translate-y-1/2 opacity-0 transition-opacity duration-200 group-hover/shelf:pointer-events-auto group-hover/shelf:opacity-100">
+          <GlassButton
+            size="md"
+            material="clear"
+            aria-label="向左滚动"
+            onClick={() => scrollByDir(-1)}
+            className="!size-10 !px-0"
+          >
+            <ChevronLeft className="size-5" />
+          </GlassButton>
+        </div>
+
+        {/* Generous inset padding + negative margin so 3D hover tilt & scale NEVER clip on any edge */}
+        <div
+          ref={rowRef}
+          className="-mx-5 -my-2 flex snap-x snap-proximity gap-4 overflow-x-auto px-5 py-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {items.map((item) => (
+            <MediaCard3D
+              key={`${item.kind}:${item.id}`}
+              card={item}
+              mode={mode}
+              artSeed={artSeed}
+              onOpen={onOpenTitle}
+            />
+          ))}
+        </div>
+
+        <div className="pointer-events-none absolute top-[40%] right-2 z-20 -translate-y-1/2 opacity-0 transition-opacity duration-200 group-hover/shelf:pointer-events-auto group-hover/shelf:opacity-100">
+          <GlassButton
+            size="md"
+            material="clear"
+            aria-label="向右滚动"
+            onClick={() => scrollByDir(1)}
+            className="!size-10 !px-0"
+          >
+            <ChevronRight className="size-5" />
+          </GlassButton>
+        </div>
+      </div>
+    </section>
+  );
+}

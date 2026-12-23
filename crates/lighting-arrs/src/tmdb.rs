@@ -11,17 +11,31 @@ use tokio::sync::{RwLock, Semaphore};
 
 const TMDB_BASE: &str = "https://api.themoviedb.org/3";
 const CACHE_TTL: Duration = Duration::from_secs(20 * 60);
+const IMG_CACHE_TTL: Duration = Duration::from_secs(2 * 60 * 60);
+const IMG_CACHE_MAX_ENTRIES: usize = 160;
+const IMG_CACHE_MAX_BYTES: usize = 32 * 1024 * 1024;
 const MAX_CONCURRENT_ARTWORK_FETCHES: usize = 8;
+const MAX_CONCURRENT_IMAGE_FETCHES: usize = 12;
 
 struct CacheEntry {
     expires: Instant,
     payload: serde_json::Value,
 }
 
+#[derive(Clone)]
+struct CachedImage {
+    expires: Instant,
+    last_used: Instant,
+    content_type: String,
+    bytes: Arc<[u8]>,
+}
+
 pub struct TmdbClient {
     http: reqwest::Client,
     cache: RwLock<HashMap<String, CacheEntry>>,
+    img_cache: RwLock<HashMap<String, CachedImage>>,
     artwork_sem: Arc<Semaphore>,
+    img_sem: Arc<Semaphore>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -68,7 +82,9 @@ impl TmdbClient {
         Self {
             http,
             cache: RwLock::new(HashMap::new()),
+            img_cache: RwLock::new(HashMap::new()),
             artwork_sem: Arc::new(Semaphore::new(MAX_CONCURRENT_ARTWORK_FETCHES)),
+            img_sem: Arc::new(Semaphore::new(MAX_CONCURRENT_IMAGE_FETCHES)),
         }
     }
 
@@ -608,6 +624,114 @@ impl TmdbClient {
             "profilePath": val.get("profile_path").and_then(|v| v.as_str()),
             "knownFor": known_for,
         }))
+    }
+
+    /// Same-origin TMDB image proxy with bounded in-memory LRU/TTL cache and
+    /// concurrency limiting so repeated brand/view switches are instant with zero CORS tainting.
+    pub async fn fetch_image(&self, size: &str, file: &str) -> Result<(Vec<u8>, String), String> {
+        const ALLOWED_SIZES: &[&str] =
+            &["w185", "w300", "w342", "w500", "w780", "w1280", "original"];
+        if !ALLOWED_SIZES.contains(&size) {
+            return Err("invalid TMDB image size".to_string());
+        }
+        let clean_file = file.trim_start_matches('/');
+        if clean_file.is_empty()
+            || clean_file.len() > 128
+            || clean_file.contains("..")
+            || !clean_file
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+        {
+            return Err("invalid TMDB image filename".to_string());
+        }
+
+        let cache_key = format!("{size}/{clean_file}");
+        let now = Instant::now();
+        {
+            let mut guard = self.img_cache.write().await;
+            if let Some(hit) = guard.get_mut(&cache_key) {
+                if hit.expires > now {
+                    hit.last_used = now;
+                    return Ok((hit.bytes.to_vec(), hit.content_type.clone()));
+                }
+            }
+        }
+
+        let _permit = self
+            .img_sem
+            .acquire()
+            .await
+            .map_err(|_| "image semaphore closed".to_string())?;
+
+        // Re-check cache after acquiring semaphore in case a concurrent caller populated it.
+        {
+            let guard = self.img_cache.read().await;
+            if let Some(hit) = guard.get(&cache_key) {
+                if hit.expires > Instant::now() {
+                    return Ok((hit.bytes.to_vec(), hit.content_type.clone()));
+                }
+            }
+        }
+
+        let url = format!("https://image.tmdb.org/t/p/{size}/{clean_file}");
+        let resp = self
+            .http
+            .get(&url)
+            .send()
+            .await
+            .map_err(|e| format!("TMDB image request failed: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("TMDB image HTTP {}", resp.status().as_u16()));
+        }
+        let content_type = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("image/jpeg")
+            .to_string();
+        let bytes = resp
+            .bytes()
+            .await
+            .map_err(|e| format!("TMDB image read failed: {e}"))?;
+        let vec = bytes.to_vec();
+
+        // Store in bounded in-memory image cache
+        if vec.len() <= 4 * 1024 * 1024 {
+            let mut guard = self.img_cache.write().await;
+            let now = Instant::now();
+            guard.retain(|_, v| v.expires > now);
+
+            let mut total_bytes: usize = guard.values().map(|v| v.bytes.len()).sum();
+            while (guard.len() >= IMG_CACHE_MAX_ENTRIES
+                || total_bytes + vec.len() > IMG_CACHE_MAX_BYTES)
+                && !guard.is_empty()
+            {
+                if let Some(oldest_key) = guard
+                    .iter()
+                    .min_by_key(|(_, v)| v.last_used)
+                    .map(|(k, _)| k.clone())
+                {
+                    if let Some(removed) = guard.remove(&oldest_key) {
+                        total_bytes = total_bytes.saturating_sub(removed.bytes.len());
+                    }
+                } else {
+                    break;
+                }
+            }
+
+            let shared: Arc<[u8]> = Arc::from(vec.as_slice());
+            guard.insert(
+                cache_key,
+                CachedImage {
+                    expires: now + IMG_CACHE_TTL,
+                    last_used: now,
+                    content_type: content_type.clone(),
+                    bytes: shared,
+                },
+            );
+        }
+
+        Ok((vec, content_type))
     }
 }
 

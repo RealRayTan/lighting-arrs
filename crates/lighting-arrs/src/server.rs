@@ -30,9 +30,9 @@ use tracing::info;
 use crate::tmdb::{HomeDiscoverPayload, TmdbClient};
 use crate::tray_win32::TrayHandle;
 
-const INDEX_HTML: &str = include_str!("../web/index.html");
-const APP_CSS: &str = include_str!("../web/app.css");
-const APP_JS: &str = include_str!("../web/app.js");
+const INDEX_HTML_GZ: &[u8] = include_bytes!("../web-dist/index.html.gz");
+const APP_CSS_GZ: &[u8] = include_bytes!("../web-dist/app.css.gz");
+const APP_JS_GZ: &[u8] = include_bytes!("../web-dist/app.js.gz");
 const ICON_PNG: &[u8] = include_bytes!("../assets/icons/icon-256.png");
 
 pub struct AppState {
@@ -89,6 +89,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/tmdb/search", get(api_tmdb_search))
         .route("/api/tmdb/title/{kind}/{id}", get(api_tmdb_title))
         .route("/api/tmdb/person/{id}", get(api_tmdb_person))
+        .route("/api/tmdb/img/{size}/{file}", get(api_tmdb_img))
         .with_state(state)
 }
 
@@ -184,9 +185,11 @@ async fn serve_index() -> Response {
     (
         [
             (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CONTENT_ENCODING, "gzip"),
+            (header::VARY, "Accept-Encoding"),
             (header::CACHE_CONTROL, "no-cache, no-store, must-revalidate"),
         ],
-        INDEX_HTML,
+        INDEX_HTML_GZ,
     )
         .into_response()
 }
@@ -195,9 +198,11 @@ async fn serve_css() -> Response {
     (
         [
             (header::CONTENT_TYPE, "text/css; charset=utf-8"),
+            (header::CONTENT_ENCODING, "gzip"),
+            (header::VARY, "Accept-Encoding"),
             (header::CACHE_CONTROL, "no-cache, no-store, must-revalidate"),
         ],
-        APP_CSS,
+        APP_CSS_GZ,
     )
         .into_response()
 }
@@ -209,9 +214,11 @@ async fn serve_js() -> Response {
                 header::CONTENT_TYPE,
                 "application/javascript; charset=utf-8",
             ),
+            (header::CONTENT_ENCODING, "gzip"),
+            (header::VARY, "Accept-Encoding"),
             (header::CACHE_CONTROL, "no-cache, no-store, must-revalidate"),
         ],
-        APP_JS,
+        APP_JS_GZ,
     )
         .into_response()
 }
@@ -1064,6 +1071,27 @@ async fn api_tmdb_person(State(state): State<Arc<AppState>>, Path(id): Path<u64>
     };
     match state.tmdb.fetch_person_detail(&key, id).await {
         Ok(detail) => Json(detail).into_response(),
+        Err(e) => json_err(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+async fn api_tmdb_img(
+    State(state): State<Arc<AppState>>,
+    Path((size, file)): Path<(String, String)>,
+) -> Response {
+    match state.tmdb.fetch_image(&size, &file).await {
+        Ok((bytes, content_type)) => (
+            [
+                (header::CONTENT_TYPE, content_type),
+                (
+                    header::CACHE_CONTROL,
+                    "public, max-age=604800, immutable".to_string(),
+                ),
+                (header::ETAG, format!("\"{size}-{file}\"")),
+            ],
+            bytes,
+        )
+            .into_response(),
         Err(e) => json_err(StatusCode::BAD_GATEWAY, e),
     }
 }

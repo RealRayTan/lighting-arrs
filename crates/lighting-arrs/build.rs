@@ -3,9 +3,9 @@ fn main() {
     println!("cargo:rerun-if-changed=assets/icons/icon.ico");
     println!("cargo:rerun-if-changed=assets/icons/icon-256.png");
     println!("cargo:rerun-if-changed=assets/icons/tray-32.rgba");
-    println!("cargo:rerun-if-changed=web/index.html");
-    println!("cargo:rerun-if-changed=web/app.css");
-    println!("cargo:rerun-if-changed=web/app.js");
+    println!("cargo:rerun-if-changed=web-dist/index.html.gz");
+    println!("cargo:rerun-if-changed=web-dist/app.css.gz");
+    println!("cargo:rerun-if-changed=web-dist/app.js.gz");
 
     #[cfg(windows)]
     {

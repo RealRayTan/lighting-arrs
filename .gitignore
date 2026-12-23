@@ -31,3 +31,7 @@ desktop.ini
 
 # Rust build artifacts
 target/
+
+# Web UI local build & dependencies (pre-gzipped crates/lighting-arrs/web-dist/*.gz IS tracked)
+web-ui/node_modules/
+web-ui/dist/
