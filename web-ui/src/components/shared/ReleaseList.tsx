@@ -47,8 +47,8 @@ export function ReleaseList({
 
   if (loading) {
     const statusMsg = isProwlarrRunning(status)
-      ? `正在检索「${loadingQuery || ''}」并并发校验国内火种...`
-      : `正在按需唤醒聚合引擎并检索「${loadingQuery || ''}」...`;
+      ? `正在搜索「${loadingQuery || ''}」...`
+      : `正在启动索引器并搜索「${loadingQuery || ''}」...`;
     const widths = ['w-3/4', 'w-3/5', 'w-1/2', 'w-2/3', 'w-3/5'];
     return (
       <div className="space-y-2.5">
@@ -82,7 +82,7 @@ export function ReleaseList({
 
   if (!items.length) {
     return (
-      <div className="rounded-2xl border border-dashed border-black/15 bg-black/[0.02] px-6 py-11 text-center text-sm text-neutral-500 dark:border-white/15 dark:bg-[#14151a] dark:text-white/55">
+      <div className="rounded-2xl border border-dashed border-black/15 bg-black/[0.02] px-6 py-11 text-center text-sm text-balance text-neutral-500 dark:border-white/15 dark:bg-[#14151a] dark:text-white/55">
         未找到匹配的片源，可尝试放宽筛选条件或精简片名重试。
       </div>
     );
@@ -181,72 +181,89 @@ export function ReleaseList({
                   : 'border-black/12 bg-black/5 text-neutral-600 dark:border-white/14 dark:bg-white/7 dark:text-white/70';
 
         const isProbing = probeHash ? probingHashes.has(probeHash) : false;
+        const specParts: Array<{ text: string; tone?: 'hdr' | 'strong' | 'muted' }> = [];
+        if (resLabel) specParts.push({ text: resLabel, tone: 'strong' });
+        if (b.dolbyVision || b.hdr) {
+          specParts.push({ text: b.dolbyVision ? 'Dolby Vision' : 'HDR', tone: 'hdr' });
+        }
+        if (audioLabel) specParts.push({ text: audioLabel });
+        specParts.push({ text: protoLabel, tone: 'muted' });
+        if (r.indexer) specParts.push({ text: r.indexer, tone: 'muted' });
 
         return (
           <article
             key={r.guid || `${r.title}-${idx}`}
             className={`grid grid-cols-1 items-center gap-3 px-5 py-4 transition-colors sm:grid-cols-[minmax(0,1fr)_148px_auto] ${
-              idx > 0 ? 'border-t border-black/6 dark:border-white/7' : ''
+              idx > 0 ? 'border-t border-black/[0.05] dark:border-white/[0.06]' : ''
             } ${
               isTopPick
                 ? 'bg-gradient-to-r from-emerald-500/[0.09] via-transparent to-transparent'
                 : 'hover:bg-black/[0.025] dark:hover:bg-white/[0.03]'
             }`}
           >
-            <div className="min-w-0 space-y-1.5">
-              <div className="break-words text-[13.5px] font-medium leading-snug text-neutral-900 dark:text-white/95">
+            <div className="min-w-0 space-y-2">
+              <div className="break-words text-[13.5px] font-medium leading-snug text-pretty text-neutral-900 dark:text-white/95">
                 {r.title}
               </div>
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs">
+                {/* Tier 1: Framed high-signal decision badges only */}
                 {isTopPick && (
-                  <span className="rounded-md border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-600 dark:text-[#30d158]">
-                    推荐首选
+                  <span className="rounded-md border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[11.5px] font-semibold text-emerald-600 dark:text-[#30d158]">
+                    推荐
                   </span>
                 )}
                 {probe && probe.speedTier && probe.speedTier !== 'unknown' && (
-                  <span className={`rounded-md border px-2 py-0.5 ${probeBadgeCls}`}>
+                  <span className={`rounded-md border px-2 py-0.5 text-[11.5px] ${probeBadgeCls}`}>
                     {probe.speedLabel}
                   </span>
                 )}
                 {(b.multiIndexerCount || 0) >= 2 && (
-                  <span className="rounded-md border border-sky-400/30 bg-sky-500/12 px-2 py-0.5 text-sky-600 dark:text-sky-300">
-                    {b.multiIndexerCount} 站热种
+                  <span className="rounded-md border border-sky-400/30 bg-sky-500/12 px-2 py-0.5 text-[11.5px] text-sky-600 dark:text-sky-300">
+                    {b.multiIndexerCount} 站
                   </span>
                 )}
                 {b.russianDubOnly && (
-                  <span className="rounded-md border border-amber-500/35 bg-amber-500/14 px-2 py-0.5 text-amber-600 dark:text-[#ff9f0a]">
+                  <span className="rounded-md border border-amber-500/35 bg-amber-500/14 px-2 py-0.5 text-[11.5px] text-amber-600 dark:text-[#ff9f0a]">
                     可能无英语原声
                   </span>
                 )}
-                <span className="rounded-md border border-black/10 bg-black/[0.04] px-2 py-0.5 text-neutral-700 dark:border-white/14 dark:bg-white/8 dark:text-white/90">
-                  {protoLabel}
-                </span>
-                {resLabel && (
-                  <span className="rounded-md border border-black/10 bg-black/[0.04] px-2 py-0.5 font-medium text-neutral-800 dark:border-white/10 dark:bg-white/8 dark:text-white">
-                    {resLabel}
-                  </span>
-                )}
-                {(b.dolbyVision || b.hdr) && (
-                  <span className="rounded-md border border-amber-400/30 bg-amber-400/12 px-2 py-0.5 text-amber-700 dark:text-[#ffd60a]">
-                    {b.dolbyVision ? 'Dolby Vision' : 'HDR'}
-                  </span>
-                )}
-                {audioLabel && (
-                  <span className="rounded-md border border-black/10 bg-black/[0.04] px-2 py-0.5 text-neutral-700 dark:border-white/10 dark:bg-white/7 dark:text-white/90">
-                    {audioLabel}
-                  </span>
-                )}
                 {b.pureDts && (
-                  <span className="rounded-md border border-red-500/30 bg-red-500/12 px-2 py-0.5 text-red-600 dark:text-[#ff453a]">
+                  <span className="rounded-md border border-red-500/30 bg-red-500/12 px-2 py-0.5 text-[11.5px] text-red-600 dark:text-[#ff453a]">
                     纯 DTS
                   </span>
                 )}
                 {diskTight && (
-                  <span className="rounded-md border border-red-500/35 bg-red-500/15 px-2 py-0.5 text-red-600 dark:text-[#ff453a]">
+                  <span className="rounded-md border border-red-500/35 bg-red-500/15 px-2 py-0.5 text-[11.5px] text-red-600 dark:text-[#ff453a]">
                     磁盘余量不足
                   </span>
                 )}
-                <span className="pl-1 text-neutral-400 dark:text-white/45">{r.indexer}</span>
+
+                {/* Tier 2: Unboxed dot-separated technical specs for cleaner visual gray */}
+                <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-snug text-neutral-600 dark:text-white/70">
+                  {specParts.map((part, pIdx) => (
+                    <span key={`${part.text}-${pIdx}`} className="inline-flex items-center gap-1.5">
+                      {pIdx > 0 && (
+                        <span aria-hidden="true" className="text-neutral-300 dark:text-white/25">
+                          ·
+                        </span>
+                      )}
+                      <span
+                        className={
+                          part.tone === 'hdr'
+                            ? 'font-medium text-amber-700 dark:text-[#ffd60a]'
+                            : part.tone === 'strong'
+                              ? 'font-semibold text-neutral-800 dark:text-white/90'
+                              : part.tone === 'muted'
+                                ? 'text-neutral-400 dark:text-white/45'
+                                : ''
+                        }
+                      >
+                        {part.text}
+                      </span>
+                    </span>
+                  ))}
+                </span>
+
                 {probeHash && !probe?.peerProbed && (
                   <button
                     type="button"

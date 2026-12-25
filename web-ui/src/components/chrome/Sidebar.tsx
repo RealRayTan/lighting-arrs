@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ChevronLeft,
   Disc3,
@@ -43,6 +43,22 @@ export function Sidebar({
   onOpenSettings,
 }: SidebarProps) {
   const closeTimerRef = useRef<number | null>(null);
+  const brandListRef = useRef<HTMLDivElement | null>(null);
+  const [brandHover, setBrandHover] = useState<{ y: number; h: number; visible: boolean }>({
+    y: 0,
+    h: 34,
+    visible: false,
+  });
+
+  useEffect(() => {
+    if (!open) {
+      setBrandHover((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+      const id = window.requestAnimationFrame(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+      return () => window.cancelAnimationFrame(id);
+    }
+  }, [open]);
 
   const scheduleClose = () => {
     if (pinned) return;
@@ -72,6 +88,7 @@ export function Sidebar({
       {/* Backdrop scrim when pinned */}
       <div
         aria-hidden="true"
+        data-glass-skip=""
         onClick={onClose}
         className={`fixed inset-0 z-40 bg-black/35 transition-opacity duration-200 ${
           open && pinned ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
@@ -81,15 +98,11 @@ export function Sidebar({
       {/* Plain Structural Floating Sidebar + Official Vertical GlassTabs Travelling Lens */}
       <aside
         aria-label="主导航侧边栏"
+        data-glass-skip=""
+        data-open={open ? 'true' : 'false'}
         onPointerEnter={cancelClose}
         onPointerLeave={scheduleClose}
-        className={`fixed top-4 bottom-4 left-4 z-50 flex w-[252px] flex-col rounded-[26px] border p-3.5 transition-all duration-300 ${
-          'border-black/10 bg-[#f6f7f9]/96 text-neutral-900 shadow-2xl shadow-black/15 dark:border-white/12 dark:bg-[#121318]/96 dark:text-[#f5f5f7] dark:shadow-black/75'
-        } ${
-          open
-            ? 'translate-x-0 scale-100 opacity-100 pointer-events-auto'
-            : '-translate-x-[112%] scale-[0.98] opacity-0 pointer-events-none'
-        }`}
+        className="sidebar-drawer fixed top-4 bottom-4 left-4 z-50 flex w-[252px] flex-col rounded-[26px] border border-black/10 bg-[#f6f7f9]/96 p-3.5 text-neutral-900 shadow-2xl shadow-black/15 dark:border-white/12 dark:bg-[#121318]/96 dark:text-[#f5f5f7] dark:shadow-black/75"
       >
         {/* Brand Header */}
         <div className="mb-3 flex items-center gap-2.5 px-1.5 pt-0.5">
@@ -144,14 +157,14 @@ export function Sidebar({
               className="w-full"
               highlightClassName="bg-white shadow-sm dark:bg-[#2a2d36]"
               options={[
-                { value: 'discover', label: '影院首页', icon: <Home className="size-4" /> },
-                { value: 'search', label: '蓝光直搜', icon: <Disc3 className="size-4" /> },
+                { value: 'discover', label: '首页', icon: <Home className="size-4" /> },
+                { value: 'search', label: '片源搜索', icon: <Disc3 className="size-4" /> },
                 {
                   value: 'downloads',
                   label: activeDownloadCount > 0 ? `下载队列 (${activeDownloadCount})` : '下载队列',
                   icon: <Download className="size-4" />,
                 },
-                { value: 'engines', label: '引擎休眠', icon: <Zap className="size-4" /> },
+                { value: 'engines', label: '引擎', icon: <Zap className="size-4" /> },
               ]}
             />
           </div>
@@ -163,21 +176,50 @@ export function Sidebar({
             <div className="px-2.5 text-[11px] font-semibold tracking-widest uppercase opacity-45">
               厂牌精选
             </div>
-            <div className="flex flex-col gap-0.5">
+            <div
+              ref={brandListRef}
+              className="relative flex flex-col gap-0.5"
+              onPointerLeave={() => setBrandHover((prev) => ({ ...prev, visible: false }))}
+            >
+              <span
+                aria-hidden="true"
+                className="sidebar-hover-pill pointer-events-none absolute inset-x-0 top-0 rounded-xl bg-black/[0.06] dark:bg-white/[0.09]"
+                style={{
+                  height: `${brandHover.h}px`,
+                  transform: `translate3d(0, ${brandHover.y}px, 0)`,
+                  opacity: brandHover.visible ? 1 : 0,
+                }}
+              />
               {Object.entries(BRAND_LABELS).map(([key, label]) => {
                 const isActive = activeBrand === key;
                 return (
                   <button
                     key={key}
                     type="button"
+                    onPointerEnter={(ev) => {
+                      const btn = ev.currentTarget;
+                      setBrandHover({
+                        y: btn.offsetTop,
+                        h: btn.offsetHeight,
+                        visible: !isActive,
+                      });
+                    }}
+                    onFocus={(ev) => {
+                      const btn = ev.currentTarget;
+                      setBrandHover({
+                        y: btn.offsetTop,
+                        h: btn.offsetHeight,
+                        visible: !isActive,
+                      });
+                    }}
                     onClick={() => {
                       onSelectBrand(key);
                       onClose();
                     }}
-                    className={`flex h-8.5 items-center rounded-xl px-3 text-left text-[13px] font-medium transition-colors ${
+                    className={`relative z-10 flex h-8.5 items-center rounded-xl px-3 text-left text-[13px] font-medium transition-colors ${
                       isActive
                         ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-950 font-semibold'
-                        : 'text-neutral-700 hover:bg-black/6 dark:text-white/75 dark:hover:bg-white/10 dark:hover:text-white'
+                        : 'text-neutral-700 hover:text-neutral-900 dark:text-white/75 dark:hover:text-white'
                     }`}
                   >
                     {label}

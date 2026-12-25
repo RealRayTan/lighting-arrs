@@ -1736,7 +1736,7 @@ dependencies = [
 
 [[package]]
 name = "lighting-arrs"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "axum",
  "futures-util",
@@ -1756,7 +1756,7 @@ dependencies = [
 
 [[package]]
 name = "lighting-arrs-core"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "async-trait",
  "futures-util",

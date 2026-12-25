@@ -136,10 +136,10 @@ export function EnginesView({
     missingBootstrap || (bootstrapStatus && bootstrapStatus.phase !== 'idle');
 
   const descMap: Record<string, string> = {
-    prowlarr: '蓝光与整季剧集聚合索引器 · 搜索时按需冷启 · 闲置自动休眠',
+    prowlarr: '种子聚合索引器，按需启动，闲置自动休眠',
     qbittorrent: isEmbedded
-      ? '内置纯 Rust BT 引擎（librqbit · 零外部进程）· 物理网卡硬绑 · 完成自动停种并原子入库'
-      : '隐藏便携 BT 下载内核 · 物理网卡直连 · 防 PCDN 自动停种',
+      ? '内置 BT 引擎，下载完成后自动停种并移入媒体库'
+      : '便携版 BT 下载引擎，下载完成后自动停种',
   };
 
   const anyRunning = (status?.services || []).some(
@@ -150,35 +150,30 @@ export function EnginesView({
     <section className="mx-auto max-w-[1240px] space-y-5 px-5 pt-22 pb-20 sm:px-8">
       {/* Header + Single State-Aware SlideToConfirm (Sleep when any running, Wake when all sleeping) */}
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <div className="text-[11px] font-semibold tracking-[0.14em] uppercase opacity-45">
-            WIN32 JOB OBJECT · AUTO IDLE SLEEP · NET TUNER
-          </div>
-          <h1 className="mt-1 text-3xl font-bold tracking-tight">引擎与休眠治理</h1>
-        </div>
+        <h1 className="text-3xl font-semibold tracking-tight text-balance">引擎</h1>
 
         <div className="w-[260px] shrink-0 overflow-visible">
           <GlassSlideToConfirm
             key={anyRunning ? 'sleep-all' : 'wake-all'}
             mirror
             size="md"
-            pendingLabel={anyRunning ? '正在优雅休眠...' : '正在唤醒引擎...'}
-            successLabel={anyRunning ? '已归零休眠 ✓' : '引擎已唤醒 ✓'}
+            pendingLabel={anyRunning ? '正在休眠...' : '正在启动...'}
+            successLabel={anyRunning ? '已休眠' : '已启动'}
             resetAfter={1800}
             fillClassName={anyRunning ? 'bg-sky-500 text-white' : 'bg-[#ff5e00] text-white'}
             className="w-full"
             onConfirm={async () => {
               if (anyRunning) {
                 await apiJson('/api/services/all/stop', { method: 'POST' });
-                toast.success('已下发全部引擎优雅休眠（0 MB）');
+                toast.success('已休眠全部引擎');
               } else {
                 await apiJson('/api/services/all/start', { method: 'POST' });
-                toast.success('正在唤醒全部引擎...');
+                toast.success('正在启动引擎...');
               }
               window.setTimeout(onRefreshStatus, 1000);
             }}
           >
-            {anyRunning ? '滑动全部休眠' : '滑动全部唤醒'}
+            {anyRunning ? '滑动休眠全部' : '滑动启动全部'}
           </GlassSlideToConfirm>
         </div>
       </div>
@@ -212,18 +207,15 @@ export function EnginesView({
         <section className="space-y-4 rounded-3xl border border-black/10 bg-white p-6 dark:border-white/10 dark:bg-[#14151a]">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <div className="text-[11px] font-semibold tracking-widest uppercase opacity-45">
-                PORTABLE ENGINE BOOTSTRAPPER
-              </div>
-              <h2 className="mt-0.5 text-lg font-bold">
+              <h2 className="text-lg font-semibold text-balance">
                 {isEmbedded
-                  ? '一键部署便携版 Prowlarr（内置 BT 引擎已就绪）'
-                  : '一键部署便携版 Prowlarr & qBittorrent'}
+                  ? '安装便携版 Prowlarr'
+                  : '安装便携版 Prowlarr 与 qBittorrent'}
               </h2>
-              <p className="mt-1 text-xs opacity-65">
+              <p className="mt-1 text-xs text-pretty opacity-65">
                 {isEmbedded
-                  ? '当前采用内置轻量 BT 引擎（librqbit，零外部进程），一键部署仅拉取 Prowlarr 并自动配置物理网卡。'
-                  : '自动拉取官方便携包、零污染解包并渲染 Posix IO + 防 PCDN 限速配置。'}
+                  ? '内置 BT 引擎已就绪，此操作将下载 Prowlarr 并写入默认配置。'
+                  : '自动下载便携包并写入默认网络与限速配置。'}
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5 text-xs">
@@ -277,8 +269,8 @@ export function EnginesView({
               size="md"
               material="tinted"
               className="bg-[#ff5e00] text-white"
-              pendingLabel="部署中"
-              successLabel="部署已启动"
+              pendingLabel="安装中"
+              successLabel="已开始安装"
               resetAfter={2000}
               disabled={bootstrapStatus?.phase === 'running'}
               onAction={async () => {
@@ -290,11 +282,11 @@ export function EnginesView({
                     qbittorrent: !isEmbedded,
                   }),
                 });
-                toast.success('已启动便携引擎一键部署');
+                toast.success('已开始安装便携引擎');
                 await pollBootstrap();
               }}
             >
-              开始一键部署
+              开始安装
             </GlassActionButton>
           </div>
 
@@ -332,14 +324,14 @@ export function EnginesView({
             kind === 'running'
               ? '运行中'
               : kind === 'starting'
-                ? '唤醒中...'
+                ? '启动中...'
                 : kind === 'stopping'
                   ? '休眠中...'
                   : kind === 'sleeping'
-                    ? '自动休眠 (0 MB)'
+                    ? '已休眠'
                     : kind === 'crashed'
                       ? '异常退出'
-                      : '待机停止 (0 MB)';
+                      : '已停止';
 
           return (
             <article
@@ -368,28 +360,28 @@ export function EnginesView({
                     {stateLabel}
                   </span>
                 </div>
-                <p className="text-xs leading-relaxed opacity-65">{descMap[s.id] || ''}</p>
+                <p className="text-xs leading-relaxed text-pretty opacity-65">{descMap[s.id] || ''}</p>
                 <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs opacity-70">
                   {isEmbeddedCard ? (
                     <>
-                      <span>
-                        模式 <strong>内置零进程</strong>
+                      <span className="whitespace-nowrap">
+                        模式 <strong>内置</strong>
                       </span>
-                      <span>
-                        绑定网卡 <strong>{status?.qbBoundNic || '自动推荐'}</strong>
+                      <span className="whitespace-nowrap">
+                        网卡 <strong>{status?.qbBoundNic || '自动'}</strong>
                       </span>
                     </>
                   ) : (
                     <>
-                      <span>
-                        端口 <strong>:{s.port}</strong>
+                      <span className="whitespace-nowrap">
+                        端口 <strong className="font-mono">:{s.port}</strong>
                       </span>
-                      <span>
-                        PID <strong>{s.pid ?? '—'}</strong>
+                      <span className="whitespace-nowrap">
+                        PID <strong className="font-mono">{s.pid ?? '—'}</strong>
                       </span>
                     </>
                   )}
-                  <span>
+                  <span className="whitespace-nowrap">
                     自动休眠{' '}
                     <strong>
                       {status && status.idleSleepMins > 0 ? `${status.idleSleepMins} 分钟` : '已关闭'}
@@ -424,7 +416,7 @@ export function EnginesView({
                     className="bg-[#ff5e00] text-white"
                     onClick={() => serviceAction(s.id, 'start')}
                   >
-                    唤醒引擎
+                    启动
                   </GlassButton>
                 )}
 
@@ -461,7 +453,7 @@ export function EnginesView({
                     status?.mediaServerOnline ? 'bg-[#30d158]' : 'bg-neutral-400'
                   }`}
                 />
-                <span>本地影院与直落目录</span>
+                <span>媒体库目录</span>
               </div>
               <span className="rounded-md bg-black/6 px-2 py-0.5 text-[11px] font-semibold dark:bg-white/10">
                 {status?.mediaServerName || 'Jellyfin'}{' '}
@@ -508,10 +500,8 @@ export function EnginesView({
       <section className="space-y-3.5 rounded-3xl border border-black/10 bg-white p-6 dark:border-white/10 dark:bg-[#14151a]">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="text-[11px] font-semibold tracking-widest uppercase opacity-45">
-              WINDOWS IP HELPER · ANTI-TUN LEAK GUARD
-            </div>
-            <h2 className="mt-0.5 text-lg font-bold">物理宽带网卡绑定（防 TUN 代理泄漏）</h2>
+            <h2 className="text-lg font-semibold text-balance">网卡绑定</h2>
+            <p className="mt-0.5 text-xs opacity-60">绑定物理网卡以绕过代理虚拟网卡</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 overflow-visible">
             <button
@@ -532,8 +522,8 @@ export function EnginesView({
               onClick={() => bindNic(null)}
             >
               {nicAudit?.recommendedInterface
-                ? `一键绑定推荐网卡 (${nicAudit.recommendedInterface})`
-                : '未检测到推荐物理网卡'}
+                ? `绑定推荐网卡 (${nicAudit.recommendedInterface})`
+                : '未检测到推荐网卡'}
             </GlassButton>
           </div>
         </div>
@@ -663,7 +653,7 @@ export function EnginesView({
         </div>
 
         <pre className="max-h-72 overflow-auto rounded-2xl border border-black/10 bg-[#050507] p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all text-neutral-300 dark:border-white/10">
-          {lines.length > 0 ? lines.join('\n') : '当前引擎无近期日志（或处于深度休眠状态）。'}
+          {lines.length > 0 ? lines.join('\n') : '暂无日志'}
         </pre>
       </section>
     </section>

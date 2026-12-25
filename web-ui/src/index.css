@@ -5,6 +5,22 @@
 :root {
   --stage-fade: #f2f4f7;
   --detail-fade: #f7f8fa;
+  --spring-press: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring-drawer-in: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-exit: cubic-bezier(0.32, 0, 0.67, 0);
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    /* Sampled damped springs matching liquid-glass engine.ts (press: ω=16 ζ=0.6; drawer: ω=18 ζ=0.88) */
+    --spring-press: linear(
+      0, 0.094, 0.303, 0.54, 0.752, 0.914, 1.02, 1.076, 1.094, 1.089, 1.07,
+      1.048, 1.027, 1.011, 1, 0.993, 0.991, 0.991, 0.993, 0.995, 1
+    );
+    --spring-drawer-in: linear(
+      0, 0.157, 0.425, 0.656, 0.815, 0.911, 0.964, 0.989, 0.999, 1.003, 1
+    );
+  }
 }
 
 .dark {
@@ -56,18 +72,39 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 4px 12px -4px rgba(0, 0, 0, 0.08);
   backdrop-filter: blur(12px) saturate(140%);
   -webkit-backdrop-filter: blur(12px) saturate(140%);
-  transition: transform 180ms cubic-bezier(.22, 1, .36, 1), background-color 180ms ease, border-color 180ms ease, color 180ms ease, box-shadow 180ms ease;
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lg-pill-btn {
+    transition:
+      translate 420ms var(--spring-press),
+      scale 420ms var(--spring-press),
+      background-color 180ms ease,
+      border-color 180ms ease,
+      color 180ms ease,
+      box-shadow 180ms ease;
+  }
+
+  .lg-pill-btn:hover {
+    translate: 0 -1px;
+  }
+
+  .lg-pill-btn:active {
+    scale: 0.965;
+    transition-duration: 110ms, 110ms, 180ms, 180ms, 180ms, 180ms;
+    transition-timing-function: ease-out, ease-out, ease, ease, ease, ease;
+  }
 }
 
 .lg-pill-btn:hover {
-  transform: translateY(-1px);
   background: rgba(255, 255, 255, 0.96);
   border-color: rgba(0, 0, 0, 0.18);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 1), 0 8px 18px -6px rgba(0, 0, 0, 0.14);
-}
-
-.lg-pill-btn:active {
-  transform: scale(0.97);
 }
 
 .dark .lg-pill-btn {
@@ -97,4 +134,125 @@
   background: rgba(255, 255, 255, 0.92);
   border-color: rgba(255, 255, 255, 0.95);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 1), 0 6px 18px -6px rgba(255, 255, 255, 0.35);
+}
+
+/* Damped Sidebar Drawer (fast crisp exit, spring-damped entrance; opacity never overshoots) */
+.sidebar-drawer {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease-out;
+}
+
+.sidebar-drawer[data-open="true"] {
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 200ms ease-out;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-drawer {
+    transform: translate3d(-112%, 0, 0) scale(0.985);
+    transition:
+      transform 180ms var(--ease-exit),
+      opacity 150ms ease-out;
+  }
+
+  .sidebar-drawer[data-open="true"] {
+    transform: translate3d(0, 0, 0) scale(1);
+    transition:
+      transform 380ms var(--spring-drawer-in),
+      opacity 200ms ease-out;
+  }
+}
+
+/* Smooth Intrinsic-Height Collapse via CSS Grid (avoids global interpolate-size side effects) */
+.collapse-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease-out;
+}
+
+.collapse-grid[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 220ms ease-out;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .collapse-grid {
+    transition:
+      grid-template-rows 180ms var(--ease-exit),
+      opacity 150ms ease-out;
+  }
+
+  .collapse-grid[data-open="true"] {
+    transition:
+      grid-template-rows 380ms var(--spring-drawer-in),
+      opacity 220ms ease-out;
+  }
+}
+
+.collapse-grid-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Lightweight View / Hero Content Entrance */
+@keyframes view-enter-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes view-enter-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.view-enter {
+  animation: view-enter-fade 160ms ease-out both;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .view-enter {
+    animation: view-enter-rise 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+/* Sidebar sliding hover highlight */
+.sidebar-hover-pill {
+  transition: opacity 150ms ease-out;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-hover-pill {
+    transition:
+      transform 320ms var(--spring-drawer-in),
+      height 320ms var(--spring-drawer-in),
+      opacity 150ms ease-out;
+  }
+}
+
+/* Hero dual-layer backdrop crossfade */
+@keyframes hero-bg-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.hero-bg-enter {
+  animation: hero-bg-in 520ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-bg-enter {
+    animation-duration: 160ms;
+  }
 }

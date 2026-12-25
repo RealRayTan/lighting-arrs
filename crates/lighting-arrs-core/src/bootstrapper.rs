@@ -363,11 +363,7 @@ async fn run_bootstrap_inner(
 
             let qb_dst: PathBuf = cfg.apps_dir().join("qbittorrent");
             manager
-                .update(
-                    82,
-                    "便携解包 qBittorrent",
-                    "正在以零污染便携模式解包 qBittorrent...",
-                )
+                .update(82, "解压 qBittorrent", "正在解压 qBittorrent 便携包...")
                 .await;
             let out_arg = format!("-o{}", qb_dst.display());
             let out = tokio::process::Command::new(&seven_z)

@@ -1793,9 +1793,8 @@ fn build_embedded_health_summary(
         checks.push(HealthCheckItem {
             id: "nic".to_string(),
             level: "ok".to_string(),
-            title: format!("物理网卡「{nic}」双层直连"),
-            detail: "已通过 IP(V6)_UNICAST_IF + 本地 IP 显式绑定绕过 Clash/Mihomo TUN 虚拟网卡。"
-                .to_string(),
+            title: format!("已绑定网卡 {nic}"),
+            detail: "下载流量直接走该物理网卡，绕过 TUN 代理。".to_string(),
             action_label: None,
             action_kind: None,
         });
@@ -1804,25 +1803,24 @@ fn build_embedded_health_summary(
         checks.push(HealthCheckItem {
             id: "nic".to_string(),
             level: "warn".to_string(),
-            title: "未绑定物理网卡（存在代理回环风险）".to_string(),
-            detail: "当前走系统默认路由，若开启了 TUN 代理可能导致 BT 流量绕行机场并降速。"
-                .to_string(),
-            action_label: Some("去绑定物理网卡".to_string()),
+            title: "未绑定物理网卡".to_string(),
+            detail: "当前走系统默认路由，开启 TUN 代理时可能影响下载速度。".to_string(),
+            action_label: Some("绑定网卡".to_string()),
             action_kind: Some("engines".to_string()),
         });
     }
 
-    // 2. MSE/PE Encryption + Upload PCDN Guard
+    // 2. MSE/PE Encryption + Upload Cap
     let up_text = if upload_limit_kb > 0 {
-        format!("上行限速 {upload_limit_kb} KB/s，完播自动停种")
+        format!("上传限速 {upload_limit_kb} KB/s，完成后自动停种")
     } else {
-        "当前未限速上行（建议设 200–500 KB/s 防 PCDN）".to_string()
+        "当前未限制上传速率".to_string()
     };
     checks.push(HealthCheckItem {
         id: "mse".to_string(),
         level: "ok".to_string(),
-        title: "MSE/PE 协议加密已启用 (Prefer)".to_string(),
-        detail: format!("优先 RC4 加密握手绕过运营商明文 BT 限速；{up_text}。"),
+        title: "MSE/PE 加密已启用 (Prefer)".to_string(),
+        detail: format!("优先加密握手；{up_text}。"),
         action_label: None,
         action_kind: None,
     });
@@ -1872,7 +1870,7 @@ fn build_embedded_health_summary(
                     format_gib(worst_vol.free_bytes)
                 ),
                 detail: format!(
-                    "总容量 {}（已用 {:.0}%），可放心直落 4K 原盘。",
+                    "总容量 {}，已用 {:.0}%。",
                     format_gib(worst_vol.total_bytes),
                     worst_vol.used_percent
                 ),
@@ -1907,9 +1905,9 @@ fn build_embedded_health_summary(
             checks.push(HealthCheckItem {
                 id: "dht".to_string(),
                 level: "ok".to_string(),
-                title: format!("DoH 直连 {tracker_count} Trackers · DHT {dht_nodes} 节点"),
+                title: format!("{tracker_count} Trackers · DHT {dht_nodes} 节点"),
                 detail: format!(
-                    "当前活跃 {} 节点（TCP {} / uTP {}），发现候选 {} 节点，免疫 Clash Fake-IP。",
+                    "活跃 {} 节点（TCP {} / uTP {}），候选 {} 节点。",
                     peers.live, peers.live_tcp, peers.live_utp, peers.seen
                 ),
                 action_label: None,
@@ -1920,25 +1918,25 @@ fn build_embedded_health_summary(
         checks.push(HealthCheckItem {
             id: "sleep".to_string(),
             level: "ok".to_string(),
-            title: "引擎深度休眠中（0 MB 内存占用）".to_string(),
-            detail: "点击片源下载时会自动毫秒冷启并恢复直连节点，也可手动唤醒。".to_string(),
-            action_label: Some("手动唤醒".to_string()),
+            title: "下载引擎已休眠".to_string(),
+            detail: "添加任务时会自动启动，也可手动启动。".to_string(),
+            action_label: Some("启动引擎".to_string()),
             action_kind: Some("wake".to_string()),
         });
     }
 
     let nic_short = active_nic.unwrap_or("默认路由");
     let headline = match worst_level {
-        "error" => "磁盘空间严重不足 · 请先清理或调整目录".to_string(),
+        "error" => "磁盘空间不足，请清理或调整目录".to_string(),
         "warn" => {
             if let Some(first_warn) = checks.iter().find(|c| c.level == "warn") {
                 first_warn.title.clone()
             } else {
-                format!("{nic_short} · 存在提醒项")
+                format!("{nic_short} · 存在提醒")
             }
         }
-        "idle" => format!("深度休眠 (0 MB) · {nic_short} · MSE/PE 就绪"),
-        _ => format!("{nic_short} 直连 · MSE/PE 已加密 · 健康"),
+        "idle" => format!("已休眠 · {nic_short}"),
+        _ => format!("{nic_short} · 运行正常"),
     };
 
     EngineHealthSummary {

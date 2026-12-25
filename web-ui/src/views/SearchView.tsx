@@ -113,11 +113,11 @@ export function SearchView({
 
   const metaText = useMemo(() => {
     if (!results.length) {
-      return probeStatusText || '首次搜索将自动冷启 Prowlarr（约 2 秒）';
+      return probeStatusText || '首次搜索时自动启动 Prowlarr';
     }
     const magCount = results.filter(releaseHasMagnet).length;
     const torOnly = results.length - magCount;
-    return `共 ${results.length} 项 (${magCount} 含磁力 / ${torOnly} 纯种子) · 显示 ${filtered.length} 项${
+    return `共 ${results.length} 项 (${magCount} 磁力 / ${torOnly} 种子) · 显示 ${filtered.length} 项${
       probeStatusText ? ` · ${probeStatusText}` : ''
     }`;
   }, [results, filtered.length, probeStatusText]);
@@ -125,12 +125,7 @@ export function SearchView({
   return (
     <section className="mx-auto max-w-[1240px] space-y-5 px-5 pt-22 pb-20 sm:px-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <div className="text-[11px] font-semibold tracking-[0.14em] uppercase opacity-45">
-            PROWLARR AGGREGATOR · 4K &amp; 国内火种优先
-          </div>
-          <h1 className="mt-1 text-3xl font-bold tracking-tight">蓝光片源直搜</h1>
-        </div>
+        <h1 className="text-3xl font-semibold tracking-tight text-balance">片源搜索</h1>
 
         {/* Category GlassTabs — overflow-visible + opaque dark highlight */}
         <div className="overflow-visible">
@@ -146,7 +141,7 @@ export function SearchView({
             options={[
               { value: 'all', label: '全部' },
               { value: 'movie', label: '电影' },
-              { value: 'tv', label: '整季剧集' },
+              { value: 'tv', label: '剧集' },
             ]}
           />
         </div>
@@ -165,7 +160,7 @@ export function SearchView({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="输入英文原名、年份或规格（例：Dune Part Two 2160p、Interstellar Remux、Severance S01）"
+            placeholder="输入片名、年份或规格（如 Dune Part Two 2160p、Severance S01）"
             className="h-10 min-w-[240px] flex-1 rounded-xl border border-black/12 bg-black/[0.03] px-3.5 text-sm outline-none focus:border-sky-500 dark:border-white/15 dark:bg-white/[0.06] dark:focus:border-white/45"
           />
           <GlassButton
@@ -176,14 +171,14 @@ export function SearchView({
             icon={<Search className="size-4" />}
             iconPosition="start"
           >
-            搜索蓝光
+            搜索
           </GlassButton>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             {[
-              { label: '实时速度优先', on: speedSort, toggle: () => setSpeedSort((v) => !v) },
+              { label: '速度优先', on: speedSort, toggle: () => setSpeedSort((v) => !v) },
               { label: '仅磁力', on: magnetOnly, toggle: () => setMagnetOnly((v) => !v) },
               { label: '仅 4K', on: only4k, toggle: () => setOnly4k((v) => !v) },
               { label: '隐藏纯 DTS', on: hideDts, toggle: () => setHideDts((v) => !v) },
@@ -242,8 +237,8 @@ export function SearchView({
         />
       ) : (
         !error && (
-          <div className="rounded-2xl border border-dashed border-black/15 px-6 py-14 text-center text-sm opacity-60 dark:border-white/15">
-            输入片名回车即可聚合 Prowlarr 索引站，自动去重、并发 BEP 15 实时验活并优先置顶国内 IPv6 火种。
+          <div className="rounded-2xl border border-dashed border-black/15 px-6 py-14 text-center text-sm text-balance opacity-60 dark:border-white/15">
+            输入片名或规格回车搜索，结果将按可用节点排序。
           </div>
         )
       )}

@@ -150,7 +150,7 @@ export function SpotlightModal({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={onKeyDown}
-              placeholder="搜索片名、导演、演员，或输入 > 快捷控制队列、限速与引擎..."
+              placeholder="搜索影片、影人，或输入 > 执行命令..."
               autoComplete="off"
               className="flex-1 bg-transparent text-[15px] outline-none placeholder:opacity-45"
             />
@@ -189,7 +189,7 @@ export function SpotlightModal({
                     ))}
                 </div>
                 <div className="flex flex-wrap items-center gap-2 border-t border-black/8 pt-3 text-xs dark:border-white/8">
-                  <span className="opacity-50">引擎指令（输入 &gt;）：</span>
+                  <span className="opacity-50">命令（输入 &gt;）：</span>
                   {quickCmds.map((c) => (
                     <button
                       key={c.id}
@@ -207,7 +207,7 @@ export function SpotlightModal({
             {trimmed && matchedCmds.length > 0 && (
               <div className="space-y-1">
                 <div className="px-1 text-[11px] font-semibold tracking-wider uppercase opacity-45">
-                  引擎快捷指令
+                  命令
                 </div>
                 {matchedCmds.map((cmd, idx) => (
                   <button

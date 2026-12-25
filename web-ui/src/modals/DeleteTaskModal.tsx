@@ -54,8 +54,8 @@ export function DeleteTaskModal({ task, onClose, onDelete }: DeleteTaskModalProp
               mirror
               size="lg"
               hint
-              pendingLabel="正在删除硬盘文件..."
-              successLabel="已彻底删除 ✓"
+              pendingLabel="正在删除文件..."
+              successLabel="已删除"
               fillClassName="bg-[#ff3b30] text-white"
               className="w-full"
               onConfirm={async () => {
@@ -64,7 +64,7 @@ export function DeleteTaskModal({ task, onClose, onDelete }: DeleteTaskModalProp
                 onClose();
               }}
             >
-              滑动确认 · 同时删除硬盘文件
+              滑动以同时删除本地文件
             </GlassSlideToConfirm>
 
             <button

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Info, Loader2, Pause, Play } from 'lucide-react';
 import { GlassButton, GlassTabs } from '@/components/liquid-glass';
+import { MagneticPill } from '@/components/shared/MagneticPill';
 import { MediaCard3D } from '@/components/shared/MediaCard3D';
 import { pickBackdropPath, tmdbProxyImg } from '@/lib/api';
 import { BRAND_LABELS } from '@/lib/format';
@@ -39,10 +40,24 @@ export function DiscoverView({
 }: DiscoverViewProps) {
   const [heroIdx, setHeroIdx] = useState(0);
   const [heroPaused, setHeroPaused] = useState(false);
+  const [prevHeroBgUrl, setPrevHeroBgUrl] = useState<string | null>(null);
+  const activeHeroBgRef = useRef<string | null>(null);
 
   const heroItems = home?.hero || [];
   const safeIdx = heroItems.length > 0 ? heroIdx % heroItems.length : 0;
   const currentHero = heroItems[safeIdx] || null;
+  const heroBgPath = pickBackdropPath(currentHero, artSeed);
+  const heroBgUrl = tmdbProxyImg(heroBgPath, 'w1280');
+  const heroLogoUrl = tmdbProxyImg(currentHero?.logoPath, 'w500');
+
+  useEffect(() => {
+    if (heroBgUrl && activeHeroBgRef.current && activeHeroBgRef.current !== heroBgUrl) {
+      setPrevHeroBgUrl(activeHeroBgRef.current);
+    }
+    if (heroBgUrl) {
+      activeHeroBgRef.current = heroBgUrl;
+    }
+  }, [heroBgUrl]);
 
   useEffect(() => {
     if (heroItems.length <= 1 || heroPaused || activeBrand) return;
@@ -61,23 +76,18 @@ export function DiscoverView({
     return (
       <section className="mx-auto max-w-[1440px] px-5 pt-22 pb-20 sm:px-12">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="text-[11px] font-semibold tracking-[0.14em] uppercase opacity-50">
-              STUDIO CURATION · 4K COLLECTION
-            </div>
-            <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
-              {BRAND_LABELS[activeBrand] || activeBrand}
-            </h1>
-          </div>
+          <h1 className="text-2xl font-semibold tracking-tight text-balance sm:text-3xl">
+            {BRAND_LABELS[activeBrand] || activeBrand}
+          </h1>
           <GlassButton size="sm" material="clear" onClick={onClearBrand}>
-            返回全部推荐
+            返回首页
           </GlassButton>
         </div>
 
         {loadingBrand ? (
           <div className="flex items-center justify-center gap-2 rounded-2xl border border-black/10 bg-white py-20 text-sm opacity-70 dark:border-white/10 dark:bg-[#14151a]">
             <Loader2 className="size-4 animate-spin" />
-            <span>正在载入厂牌片单与官方片名 Logo...</span>
+            <span>正在加载...</span>
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -97,10 +107,6 @@ export function DiscoverView({
     );
   }
 
-  const heroBgPath = pickBackdropPath(currentHero, artSeed);
-  const heroBgUrl = tmdbProxyImg(heroBgPath, 'w1280');
-  const heroLogoUrl = tmdbProxyImg(currentHero?.logoPath, 'w500');
-
   const notifyGlassResample = () => {
     window.requestAnimationFrame(() => {
       window.dispatchEvent(new Event('resize'));
@@ -108,16 +114,16 @@ export function DiscoverView({
   };
 
   const shelves = [
-    { id: 'featured', title: '精选 4K 剧照推荐', mode: 'landscape' as const, items: home?.featuredLandscape || [] },
-    { id: 'brands', title: '按流媒体与影业厂牌探索', mode: 'brands' as const, items: [] },
+    { id: 'featured', title: '精选推荐', mode: 'landscape' as const, items: home?.featuredLandscape || [] },
+    { id: 'brands', title: '按厂牌浏览', mode: 'brands' as const, items: [] },
     {
       id: 'tv',
-      title: '热门整季剧集',
+      title: '热门剧集',
       mode: 'landscape' as const,
       items: (home?.tv || []).filter((c) => c.backdropPath),
     },
-    { id: 'movies', title: '院线高分电影', mode: 'portrait' as const, items: home?.movies || [] },
-    { id: 'top', title: '影史殿堂 · 必收蓝光原盘', mode: 'portrait' as const, items: home?.topRated || [] },
+    { id: 'movies', title: '高分电影', mode: 'portrait' as const, items: home?.movies || [] },
+    { id: 'top', title: '影史高分', mode: 'portrait' as const, items: home?.topRated || [] },
   ];
 
   return (
@@ -128,16 +134,16 @@ export function DiscoverView({
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-black/10 bg-white p-6 shadow-sm dark:border-white/12 dark:bg-[#14151a]">
             <div>
               <div className="text-[15px] font-semibold">
-                填入 TMDB API Key，解锁 Apple TV 级 4K 影院海报墙与官方透明片名 Logo
+                配置 TMDB API Key 以浏览影视库
               </div>
               <p className="mt-1 text-xs opacity-65">
-                浏览影院页面无需启动 Prowlarr 或 BT 引擎；现在也可直接按 / 搜索蓝光资源。
+                也可以直接按 / 搜索片源。
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2.5 overflow-visible">
               {missingEngine && (
                 <GlassButton size="sm" material="clear" onClick={onGoEngines}>
-                  一键部署本地引擎
+                  安装本地引擎
                 </GlassButton>
               )}
               <GlassButton
@@ -156,13 +162,21 @@ export function DiscoverView({
       {/* Full-bleed Apple TV Hero — minimalist layout with icon-only detail button beside carousel */}
       {(currentHero || loadingHome) && (
         <div className="dark relative h-[clamp(520px,76vh,780px)] w-full overflow-hidden bg-black text-white">
+          {prevHeroBgUrl && prevHeroBgUrl !== heroBgUrl && (
+            <img
+              src={prevHeroBgUrl}
+              alt=""
+              aria-hidden="true"
+              className="absolute inset-0 size-full object-cover object-top"
+            />
+          )}
           {heroBgUrl && (
             <img
               key={heroBgUrl}
               src={heroBgUrl}
               alt={currentHero?.title || ''}
               onLoad={notifyGlassResample}
-              className="absolute inset-0 size-full object-cover object-top transition-opacity duration-700"
+              className="hero-bg-enter absolute inset-0 size-full object-cover object-top"
             />
           )}
 
@@ -185,6 +199,7 @@ export function DiscoverView({
             <div className="relative z-10 mx-auto flex h-full max-w-[1440px] flex-col justify-end px-6 pb-12 sm:px-14">
               <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
                 <div
+                  key={`${currentHero.kind}:${currentHero.id}`}
                   role="button"
                   tabIndex={0}
                   onClick={() => onOpenTitle(currentHero, false, heroBgPath)}
@@ -194,7 +209,7 @@ export function DiscoverView({
                       onOpenTitle(currentHero, false, heroBgPath);
                     }
                   }}
-                  className="max-w-2xl cursor-pointer space-y-3.5 text-left outline-none"
+                  className="view-enter max-w-2xl cursor-pointer space-y-3.5 text-left outline-none"
                 >
                   {/* Unified Read-only Metadata Chips (.lg-chip-meta) */}
                   <div className="flex flex-wrap items-center gap-2">
@@ -220,14 +235,16 @@ export function DiscoverView({
                       className="max-h-[clamp(64px,10vw,112px)] max-w-[min(440px,78vw)] object-contain object-left-bottom drop-shadow-[0_10px_28px_rgba(0,0,0,0.8)]"
                     />
                   ) : (
-                    <h1 className="text-4xl font-extrabold tracking-tight text-white drop-shadow sm:text-5xl">
+                    <h1 className="text-4xl font-extrabold tracking-tight text-balance text-white drop-shadow sm:text-5xl">
                       {currentHero.title}
                     </h1>
                   )}
 
-                  <p className="line-clamp-2 max-w-xl text-sm leading-relaxed text-white/82">
-                    {currentHero.overview || '探索该片 4K 蓝光原盘、杜比视界与全景声片源。'}
-                  </p>
+                  {currentHero.overview && (
+                    <p className="line-clamp-2 max-w-xl text-sm leading-relaxed text-pretty text-white/82">
+                      {currentHero.overview}
+                    </p>
+                  )}
                 </div>
 
                 {/* Right-bottom Hero controls: icon-only Detail button + Pause + 01..06 GlassTabs */}
@@ -282,7 +299,7 @@ export function DiscoverView({
         {loadingHome && (
           <div className="flex items-center justify-center gap-2 rounded-2xl border border-black/10 bg-white py-16 text-sm opacity-75 dark:border-white/10 dark:bg-[#14151a]">
             <Loader2 className="size-4 animate-spin" />
-            <span>正在载入 4K 影院海报墙与官方片名 Logo...</span>
+            <span>正在加载...</span>
           </div>
         )}
 
@@ -298,18 +315,18 @@ export function DiscoverView({
             if (shelf.mode === 'brands') {
               return (
                 <section key={shelf.id} className="space-y-3.5">
-                  <h2 className="text-lg font-bold tracking-tight">{shelf.title}</h2>
-                  {/* Unified interactive glass pill buttons (.lg-pill-btn) */}
+                  <h2 className="text-lg font-semibold tracking-tight text-balance">{shelf.title}</h2>
+                  {/* Unified interactive glass pill buttons with subtle magnetic spring pull */}
                   <div className="flex flex-wrap gap-2.5">
                     {Object.entries(BRAND_LABELS).map(([k, label]) => (
-                      <button
+                      <MagneticPill
                         key={k}
-                        type="button"
+                        maxOffset={4}
                         onClick={() => onSelectBrand(k)}
                         className="lg-pill-btn h-10 px-5 font-semibold"
                       >
                         {label}
-                      </button>
+                      </MagneticPill>
                     ))}
                   </div>
                 </section>
@@ -359,7 +376,7 @@ function ShelfRow({
 
   return (
     <section className="group/shelf space-y-2">
-      <h2 className="text-lg font-bold tracking-tight text-neutral-900 dark:text-white/95">
+      <h2 className="text-lg font-semibold tracking-tight text-balance text-neutral-900 dark:text-white/95">
         {title}
       </h2>
       <div className="relative">

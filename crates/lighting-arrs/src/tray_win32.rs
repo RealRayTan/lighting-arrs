@@ -193,30 +193,27 @@ fn run_tray_thread(
         }
     };
 
-    let item_status = MenuItem::with_id("status", "LightingArrs: 深度休眠中 (0/2)", false, None);
-    let item_open = MenuItem::with_id("open_ui", "⚡ 打开 LightingArrs 影院控制台", true, None);
-    let item_start = MenuItem::with_id("start_all", "▶ 唤醒全部引擎", true, None);
-    let item_stop = MenuItem::with_id("stop_all", "☾ 全部休眠停服", true, None);
+    let item_status = MenuItem::with_id("status", "LightingArrs: 已休眠 (0/2)", false, None);
+    let item_open = MenuItem::with_id("open_ui", "打开 LightingArrs", true, None);
+    let item_start = MenuItem::with_id("start_all", "启动全部引擎", true, None);
+    let item_stop = MenuItem::with_id("stop_all", "休眠全部引擎", true, None);
 
-    let web_prowlarr = MenuItem::with_id("web_prowlarr", "Prowlarr 索引器", true, None);
-    let web_qb = MenuItem::with_id("web_qbittorrent", "qBittorrent 下载器", true, None);
-    let web_media = MenuItem::with_id("web_media", "Jellyfin 本地影院", true, None);
+    let web_prowlarr = MenuItem::with_id("web_prowlarr", "Prowlarr", true, None);
+    let web_qb = MenuItem::with_id("web_qbittorrent", "qBittorrent", true, None);
+    let web_media = MenuItem::with_id("web_media", "Jellyfin", true, None);
 
-    let web_submenu = match Submenu::with_items(
-        "直达底层 WebUI",
-        true,
-        &[&web_prowlarr, &web_qb, &web_media],
-    ) {
-        Ok(s) => s,
-        Err(e) => {
-            let _ = ready_tx.send(Err(format!("Failed to build WebUI submenu: {e}")));
-            return;
-        }
-    };
+    let web_submenu =
+        match Submenu::with_items("打开 WebUI", true, &[&web_prowlarr, &web_qb, &web_media]) {
+            Ok(s) => s,
+            Err(e) => {
+                let _ = ready_tx.send(Err(format!("Failed to build WebUI submenu: {e}")));
+                return;
+            }
+        };
 
     let item_autostart = CheckMenuItem::with_id(
         "toggle_autostart",
-        "开机静默自启",
+        "开机自启",
         true,
         initial_autostart,
         None,
@@ -288,7 +285,7 @@ fn run_tray_thread(
 
     let tray = match TrayIconBuilder::new()
         .with_menu(Box::new(menu))
-        .with_tooltip("LightingArrs: 深度休眠待机 (点击打开控制台)")
+        .with_tooltip("LightingArrs: 已休眠")
         .with_icon(icon_gray.clone())
         .with_menu_on_left_click(false)
         .build()
@@ -387,26 +384,26 @@ fn summarize_statuses(statuses: &[ServiceStatus]) -> (TrayVisualState, String, S
     } else if total > 0 && running == total {
         (
             TrayVisualState::Green,
-            format!("LightingArrs: 全速运行 ({running}/{total})"),
+            format!("LightingArrs: 运行中 ({running}/{total})"),
             format!("LightingArrs: 运行中 ({running}/{total})"),
         )
     } else if active_any {
         (
             TrayVisualState::Amber,
-            format!("LightingArrs: 按需运行 ({running}/{total})"),
-            format!("LightingArrs: 按需运行 ({running}/{total})"),
+            format!("LightingArrs: 运行中 ({running}/{total})"),
+            format!("LightingArrs: 运行中 ({running}/{total})"),
         )
     } else if sleeping > 0 {
         (
             TrayVisualState::Gray,
             format!("LightingArrs: 自动休眠中 (0/{total})"),
-            "LightingArrs: 自动休眠中 (0 MB · 点击打开控制台)".to_string(),
+            "LightingArrs: 自动休眠中".to_string(),
         )
     } else {
         (
             TrayVisualState::Gray,
-            format!("LightingArrs: 深度休眠待机 (0/{total})"),
-            "LightingArrs: 深度休眠待机 (点击打开控制台)".to_string(),
+            format!("LightingArrs: 已休眠 (0/{total})"),
+            "LightingArrs: 已休眠".to_string(),
         )
     }
 }

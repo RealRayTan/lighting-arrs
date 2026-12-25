@@ -142,9 +142,7 @@ export default function App() {
           prev ? { ...prev, uploadLimitKB: kb, uploadLimitKb: kb } : prev,
         );
         toast.success(
-          kb > 0
-            ? `上行防 PCDN 限速已切换至 ${kb} KB/s（热生效）`
-            : '已解除全局上行限速（热生效）',
+          kb > 0 ? `上传限速已设为 ${kb} KB/s` : '已取消上传限速',
         );
         refreshDownloads();
         refreshStatus();
@@ -180,7 +178,7 @@ export default function App() {
         onSetUploadCap: handleSetUploadCap,
         onSleepAll: async () => {
           await apiJson('/api/services/all/stop', { method: 'POST' });
-          toast.success('已下发全部引擎优雅休眠');
+          toast.success('已休眠全部引擎');
           window.setTimeout(() => {
             refreshStatus();
             refreshDownloads();
@@ -188,7 +186,7 @@ export default function App() {
         },
         onWakeDownloadEngine: async () => {
           await apiJson('/api/services/qbittorrent/start', { method: 'POST' });
-          toast.success('正在唤醒内置 BT 引擎...');
+          toast.success('正在启动下载引擎...');
           setView('downloads');
           window.setTimeout(() => {
             refreshStatus();
@@ -219,13 +217,21 @@ export default function App() {
         method: 'POST',
         body: JSON.stringify({ hash, deleteFiles }),
       });
-      toast.success(deleteFiles ? '任务及硬盘文件已彻底删除' : '任务已从队列移除');
+      toast.success(deleteFiles ? '已删除任务和本地文件' : '已移除任务');
       refreshDownloads();
     },
     [refreshDownloads],
   );
 
   const diskSummary = dlSnapshot?.disk || status?.disk;
+  const viewKey = view === 'discover' && activeBrand ? `brand:${activeBrand}` : view;
+
+  useEffect(() => {
+    const id = window.requestAnimationFrame(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [viewKey]);
 
   return (
     <div className="min-h-dvh bg-[#f2f4f7] text-neutral-900 transition-colors duration-300 dark:bg-black dark:text-[#f5f5f7]">
@@ -268,13 +274,14 @@ export default function App() {
         onOpenSpotlight={() => setSpotlightOpen(true)}
         onShuffleArtwork={() => {
           setArtSeed((s) => s + 1);
-          toast.success('已轮换一批官方剧照');
+          toast.success('已更换剧照');
         }}
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
       <main>
-        {view === 'discover' && (
+        <div key={viewKey} className="view-enter">
+          {view === 'discover' && (
           <DiscoverView
             home={home}
             loadingHome={loadingHome}
@@ -341,6 +348,7 @@ export default function App() {
             onOpenSettings={() => setSettingsOpen(true)}
           />
         )}
+        </div>
       </main>
 
       {/* Modals */}

@@ -51,7 +51,7 @@ export function FloatingHeader({
   }
 
   const themeReveal =
-    themeMode === 'system' ? '跟随系统' : themeMode === 'dark' ? '暗色影院' : '亮色模式';
+    themeMode === 'system' ? '跟随系统' : themeMode === 'dark' ? '深色' : '浅色';
 
   return (
     <header className="pointer-events-none fixed inset-x-0 top-0 z-50 flex items-center justify-between px-4 py-4 sm:px-6">

@@ -1001,53 +1001,47 @@ fn classify_speed_verdict(
     if cmcc_ipv6_peers >= 1 {
         return (
             "blazing".to_string(),
-            format!("含 {cmcc_ipv6_peers} 移动IPv6 · 预计极速"),
+            format!("{cmcc_ipv6_peers} 移动 IPv6"),
         );
     }
     if cn_ipv6_peers >= 2 {
-        return (
-            "blazing".to_string(),
-            format!("含 {cn_ipv6_peers} 国内IPv6 · 预计极速"),
-        );
+        return ("blazing".to_string(), format!("{cn_ipv6_peers} 国内 IPv6"));
     }
     if cn_ipv6_peers == 1 {
         return (
             "fast".to_string(),
-            format!("含 1 国内IPv6 · 实时 {live_seeders} 活种"),
+            format!("1 国内 IPv6 · {live_seeders} 活种"),
         );
     }
     if live_seeders >= 150 {
         let label = if peer_probed && ipv6_peers > 0 {
-            format!("实时 {live_seeders} 活种 ({ipv6_peers} IPv6) · 极速")
+            format!("{live_seeders} 活种 · {ipv6_peers} IPv6")
         } else {
-            format!("实时 {live_seeders} 活种 · 极速")
+            format!("{live_seeders} 活种")
         };
         return ("blazing".to_string(), label);
     }
     if live_seeders >= 45 {
         let label = if peer_probed && cn_ipv6_peers == 0 {
-            format!("海外 {live_seeders} 活种 · 较快")
+            format!("海外 {live_seeders} 活种")
         } else {
-            format!("实时 {live_seeders} 活种 · 高速")
+            format!("{live_seeders} 活种")
         };
         return ("fast".to_string(), label);
     }
     if live_seeders >= 12 {
         let label = if peer_probed && cn_ipv6_peers == 0 {
-            format!("纯海外 {live_seeders} 活种 · 晚高峰偏慢")
+            format!("海外 {live_seeders} 活种")
         } else {
-            format!("实时 {live_seeders} 活种 · 一般")
+            format!("{live_seeders} 活种")
         };
         return ("moderate".to_string(), label);
     }
     if live_seeders >= 1 {
-        return (
-            "slow".to_string(),
-            format!("实时仅 {live_seeders} 活种 · 偏慢"),
-        );
+        return ("slow".to_string(), format!("仅 {live_seeders} 活种"));
     }
     if trackers_responded >= 1 {
-        return ("dead".to_string(), "实时 0 活种 · 慎下".to_string());
+        return ("dead".to_string(), "0 活种".to_string());
     }
     ("unknown".to_string(), "暂未探测到回包".to_string())
 }
@@ -1311,11 +1305,11 @@ mod tests {
     fn speed_verdict_prioritizes_cmcc_and_cn_ipv6() {
         let (tier, label) = classify_speed_verdict(20, 3, true, 4, 2, 1);
         assert_eq!(tier, "blazing");
-        assert!(label.contains("移动IPv6"));
+        assert!(label.contains("移动 IPv6"));
 
         let (tier2, label2) = classify_speed_verdict(0, 3, false, 0, 0, 0);
         assert_eq!(tier2, "dead");
-        assert!(label2.contains("慎下"));
+        assert!(label2.contains("0 活种"));
     }
 
     #[test]

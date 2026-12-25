@@ -7,9 +7,10 @@ import {
   GlassButtonGroupSeparator,
   GlassTabs,
 } from '@/components/liquid-glass';
+import { GlassCounter } from '@/components/liquid-glass/glass-counter';
 import { toast } from '@/components/liquid-glass/glass-toast';
 import { apiJson } from '@/lib/api';
-import { fmtBytes, fmtEta, fmtSpeed, taskCategoryLabel, taskStateLabel } from '@/lib/format';
+import { fmtBytes, fmtEta, fmtSpeed, splitSpeed, taskCategoryLabel, taskStateLabel } from '@/lib/format';
 import type {
   DownloadSnapshot,
   DrawerTab,
@@ -116,10 +117,10 @@ export function DownloadsView({
 
   const pb = snapshot?.peerBreakdown || {};
   const downSub = !snapshot?.online
-    ? '点击片源或手动唤醒后即刻直连'
+    ? '添加任务后自动启动'
     : isEmbedded
       ? `${pb.live || 0} 活跃节点 · TCP ${pb.liveTcp || 0} / uTP ${pb.liveUtp || 0}`
-      : `${pb.live || 0} 活跃节点（做种 ${pb.liveSeeders || 0}）· libtorrent 2.0`;
+      : `${pb.live || 0} 活跃节点（做种 ${pb.liveSeeders || 0}）`;
 
   const pauseAll = async (paused: boolean) => {
     try {
@@ -159,33 +160,30 @@ export function DownloadsView({
     }
   };
 
+  const downSpeed = splitSpeed(snapshot?.downBps);
+  const upSpeed = splitSpeed(snapshot?.upBps);
+  const peakSpeed = splitSpeed(peakBps);
+
   return (
     <section className="mx-auto max-w-[1240px] space-y-5 px-5 pt-22 pb-32 sm:px-8">
       {/* Page Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-1.5">
-          <div className="text-[11px] font-semibold tracking-[0.14em] uppercase opacity-45">
-            {isEmbedded
-              ? 'EMBEDDED RQBIT · DIRECT TO MEDIA LIBRARY'
-              : 'QBITTORRENT · DIRECT TO MEDIA LIBRARY'}
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-3xl font-bold tracking-tight">下载队列</h1>
-            <button
-              type="button"
-              onClick={() => setHealthOpen((v) => !v)}
-              aria-expanded={healthOpen}
-              className="inline-flex h-8 items-center gap-2 rounded-full border border-black/10 bg-white px-3 text-xs font-medium transition-colors hover:bg-black/5 dark:border-white/12 dark:bg-[#17181f] dark:hover:bg-white/10"
-            >
-              <span className={`size-2 rounded-full ${healthDotCls}`} />
-              <span>{snapshot?.health?.headline || '正在检测引擎状态...'}</span>
-              <ChevronDown
-                className={`size-3.5 opacity-60 transition-transform ${
-                  healthOpen ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
-          </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-3xl font-semibold tracking-tight text-balance">下载队列</h1>
+          <button
+            type="button"
+            onClick={() => setHealthOpen((v) => !v)}
+            aria-expanded={healthOpen}
+            className="inline-flex h-8 items-center gap-2 rounded-full border border-black/10 bg-white px-3 text-xs font-medium transition-colors hover:bg-black/5 dark:border-white/12 dark:bg-[#17181f] dark:hover:bg-white/10"
+          >
+            <span className={`size-2 rounded-full ${healthDotCls}`} />
+            <span>{snapshot?.health?.headline || '正在检测状态...'}</span>
+            <ChevronDown
+              className={`size-3.5 opacity-60 transition-transform duration-300 ease-[var(--spring-drawer-in)] motion-reduce:transition-none ${
+                healthOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
         </div>
 
         <div className="overflow-visible">
@@ -208,65 +206,73 @@ export function DownloadsView({
         </div>
       </div>
 
-      {/* Expandable Health Verdict Diagnostic Panel */}
-      {healthOpen && snapshot?.health && (
-        <div className="space-y-3 rounded-3xl border border-black/10 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-[#14151a]">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-semibold">引擎实时网络与健康诊断</span>
-            <button
-              type="button"
-              onClick={() => setHealthOpen(false)}
-              className="text-xs opacity-60 hover:opacity-100"
-            >
-              收起 ✕
-            </button>
-          </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {(snapshot.health.checks || []).map((c, idx) => (
-              <div
-                key={idx}
-                className={`flex flex-col gap-1.5 rounded-xl border p-3.5 text-xs ${
-                  c.level === 'error'
-                    ? 'border-red-500/35 bg-red-500/8'
-                    : c.level === 'warn'
-                      ? 'border-amber-500/35 bg-amber-500/8'
-                      : 'border-black/8 bg-black/[0.02] dark:border-white/8 dark:bg-white/[0.03]'
-                }`}
-              >
-                <div className="flex items-center gap-2 font-semibold">
-                  <span
-                    className={`size-2 rounded-full ${
-                      c.level === 'error'
-                        ? 'bg-[#ff453a]'
-                        : c.level === 'warn'
-                          ? 'bg-[#ff9f0a]'
-                          : 'bg-[#30d158]'
-                    }`}
-                  />
-                  <span>{c.title}</span>
-                </div>
-                <div className="leading-relaxed opacity-75">{c.detail}</div>
-                {c.actionLabel && c.actionKind && (
-                  <div className="pt-1">
-                    <GlassButton
-                      size="sm"
-                      material="clear"
-                      onClick={() => {
-                        if (c.actionKind === 'engines') onGoEngines();
-                        else if (c.actionKind === 'settings') onOpenSettings();
-                        else if (c.actionKind === 'wake') wakeEngine();
-                        else {
-                          onRefresh();
-                          toast.success('已刷新队列与节点状态');
-                        }
-                      }}
-                    >
-                      {c.actionLabel}
-                    </GlassButton>
-                  </div>
-                )}
+      {/* Expandable Health Verdict Diagnostic Panel (smooth damped grid collapse) */}
+      {snapshot?.health && (
+        <div
+          className="collapse-grid !mt-0"
+          data-open={healthOpen ? 'true' : 'false'}
+          aria-hidden={!healthOpen}
+        >
+          <div className="collapse-grid-inner" inert={!healthOpen}>
+            <div className="mt-5 space-y-3 rounded-3xl border border-black/10 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-[#14151a]">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-semibold">网络与状态检查</span>
+                <button
+                  type="button"
+                  onClick={() => setHealthOpen(false)}
+                  className="text-xs opacity-60 hover:opacity-100"
+                >
+                  收起 ✕
+                </button>
               </div>
-            ))}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {(snapshot.health.checks || []).map((c, idx) => (
+                  <div
+                    key={idx}
+                    className={`flex flex-col gap-1.5 rounded-xl border p-3.5 text-xs ${
+                      c.level === 'error'
+                        ? 'border-red-500/35 bg-red-500/8'
+                        : c.level === 'warn'
+                          ? 'border-amber-500/35 bg-amber-500/8'
+                          : 'border-black/8 bg-black/[0.02] dark:border-white/8 dark:bg-white/[0.03]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 font-semibold">
+                      <span
+                        className={`size-2 rounded-full ${
+                          c.level === 'error'
+                            ? 'bg-[#ff453a]'
+                            : c.level === 'warn'
+                              ? 'bg-[#ff9f0a]'
+                              : 'bg-[#30d158]'
+                        }`}
+                      />
+                      <span>{c.title}</span>
+                    </div>
+                    <div className="leading-relaxed text-pretty opacity-75">{c.detail}</div>
+                    {c.actionLabel && c.actionKind && (
+                      <div className="pt-1">
+                        <GlassButton
+                          size="sm"
+                          material="clear"
+                          onClick={() => {
+                            if (c.actionKind === 'engines') onGoEngines();
+                            else if (c.actionKind === 'settings') onOpenSettings();
+                            else if (c.actionKind === 'wake') wakeEngine();
+                            else {
+                              onRefresh();
+                              toast.success('已刷新队列与节点状态');
+                            }
+                          }}
+                        >
+                          {c.actionLabel}
+                        </GlassButton>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -275,30 +281,66 @@ export function DownloadsView({
       <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[1fr_1fr_1.75fr]">
         <div className="rounded-3xl border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-[#14151a]">
           <div className="text-xs opacity-60">实时下行</div>
-          <div className="mt-1 font-mono text-2xl font-bold tracking-tight">
-            {fmtSpeed(snapshot?.downBps)}
+          <div className="mt-1 flex items-baseline gap-1.5 text-2xl font-semibold tracking-tight tabular-nums">
+            <GlassCounter
+              value={downSpeed.value}
+              follow
+              format={{
+                minimumFractionDigits: downSpeed.digits,
+                maximumFractionDigits: downSpeed.digits,
+              }}
+            />
+            <span className="text-[15px] font-medium whitespace-nowrap opacity-60">
+              {downSpeed.unit}
+            </span>
           </div>
-          <div className="mt-1 text-xs opacity-55">{downSub}</div>
+          <div className="mt-1 text-xs opacity-60">{downSub}</div>
         </div>
 
         <div className="rounded-3xl border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-[#14151a]">
           <div className="text-xs opacity-60">
-            实时上行（防 PCDN 上限 {capKb > 0 ? `${capKb} KB/s` : '不限'}）
+            实时上行（上限{' '}
+            <span className="whitespace-nowrap">{capKb > 0 ? `${capKb} KB/s` : '不限'}</span>）
           </div>
-          <div className="mt-1 font-mono text-2xl font-bold tracking-tight">
-            {fmtSpeed(snapshot?.upBps)}
+          <div className="mt-1 flex items-baseline gap-1.5 text-2xl font-semibold tracking-tight tabular-nums">
+            <GlassCounter
+              value={upSpeed.value}
+              follow
+              format={{
+                minimumFractionDigits: upSpeed.digits,
+                maximumFractionDigits: upSpeed.digits,
+              }}
+            />
+            <span className="text-[15px] font-medium whitespace-nowrap opacity-60">
+              {upSpeed.unit}
+            </span>
           </div>
-          <div className="mt-1 text-xs opacity-55">
-            {snapshot?.online
-              ? `${snapshot.tasks.length} 个任务 · 完播自动停种`
-              : '深度休眠 (0 MB)'}
+          <div className="mt-1 text-xs opacity-60">
+            {snapshot?.online ? (
+              <>
+                <span className="whitespace-nowrap">{snapshot.tasks.length} 个任务</span> · 完成后自动停种
+              </>
+            ) : (
+              <span className="whitespace-nowrap">已休眠</span>
+            )}
           </div>
         </div>
 
         <div className="flex flex-col justify-between gap-2 rounded-3xl border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-[#14151a]">
           <div className="flex items-center justify-between text-xs">
-            <span className="opacity-60">实时速率脉冲</span>
-            <span className="font-mono opacity-65">峰值 {fmtSpeed(peakBps)}</span>
+            <span className="opacity-60">速率趋势</span>
+            <span className="inline-flex items-baseline gap-1 tabular-nums whitespace-nowrap opacity-65">
+              <span>峰值</span>
+              <GlassCounter
+                value={peakSpeed.value}
+                follow
+                format={{
+                  minimumFractionDigits: peakSpeed.digits,
+                  maximumFractionDigits: peakSpeed.digits,
+                }}
+              />
+              <span>{peakSpeed.unit}</span>
+            </span>
           </div>
           <div className="flex h-12 items-end gap-[3px] pt-1" aria-label="近 90 秒下行速率脉冲图">
             {paddedHistory.map((s, idx) => {
@@ -324,7 +366,7 @@ export function DownloadsView({
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] opacity-60">
             {events.length === 0 ? (
               <>
-                <span>● 实时采样中（每 2 秒刷新）</span>
+                <span>每 2 秒刷新</span>
                 <span>MSE/PE Prefer</span>
               </>
             ) : (
@@ -351,7 +393,7 @@ export function DownloadsView({
       {!snapshot?.online ? (
         <div className="flex flex-wrap items-center justify-center gap-3 rounded-2xl border border-dashed border-black/15 bg-white px-6 py-12 text-center text-sm dark:border-white/15 dark:bg-[#14151a]">
           <span className="opacity-75">
-            {engineLabel} 当前处于 <strong>深度休眠状态（0 MB 内存）</strong>，点片下载时将自动冷启。
+            {engineLabel}已休眠，添加任务时会自动启动。
           </span>
           <GlassButton
             size="sm"
@@ -359,12 +401,12 @@ export function DownloadsView({
             className="bg-[#ff5e00] text-white"
             onClick={wakeEngine}
           >
-            手动唤醒
+            启动引擎
           </GlassButton>
         </div>
       ) : snapshot.tasks.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-black/15 bg-white px-6 py-12 text-center text-sm opacity-65 dark:border-white/15 dark:bg-[#14151a]">
-          下载队列为空（闲置达阈值后将自动休眠归零）。
+          暂无下载任务
         </div>
       ) : (
         <div className="space-y-2.5">
@@ -384,13 +426,22 @@ export function DownloadsView({
                 }`}
               >
                 <div
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={isExp}
                   onClick={() => setExpandedHash(isExp ? null : t.hash)}
+                  onKeyDown={(ev) => {
+                    if (ev.key === 'Enter' || ev.key === ' ') {
+                      ev.preventDefault();
+                      setExpandedHash(isExp ? null : t.hash);
+                    }
+                  }}
                   className="cursor-pointer space-y-2.5 px-5 py-4 transition-colors hover:bg-black/[0.02] dark:hover:bg-white/[0.025]"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex min-w-0 flex-1 items-center gap-2">
                       <ChevronRight
-                        className={`size-4 shrink-0 opacity-50 transition-transform ${
+                        className={`size-4 shrink-0 opacity-50 transition-transform duration-300 ease-[var(--spring-drawer-in)] motion-reduce:transition-none ${
                           isExp ? 'rotate-90 opacity-100' : ''
                         }`}
                       />
@@ -443,9 +494,15 @@ export function DownloadsView({
                   </div>
                 </div>
 
-                {/* Inline 4-Tab Inspector Drawer */}
-                {isExp && (
-                  <div className="border-t border-black/8 bg-black/[0.025] dark:border-white/10 dark:bg-[#0c0d11]">
+                {/* Inline 4-Tab Inspector Drawer (smooth damped grid collapse) */}
+                <div
+                  className="collapse-grid"
+                  data-open={isExp ? 'true' : 'false'}
+                  aria-hidden={!isExp}
+                >
+                  <div className="collapse-grid-inner" inert={!isExp}>
+                    {(isExp || detail) && (
+                      <div className="border-t border-black/8 bg-black/[0.025] dark:border-white/10 dark:bg-[#0c0d11]">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/6 px-5 py-2.5 overflow-visible dark:border-white/8">
                       <GlassTabs<DrawerTab>
                         aria-label="任务详情面板切换"
@@ -697,7 +754,9 @@ export function DownloadsView({
                       )}
                     </div>
                   </div>
-                )}
+                    )}
+                  </div>
+                </div>
               </article>
             );
           })}
@@ -726,7 +785,7 @@ export function DownloadsView({
             </span>
             <span>
               {!snapshot?.online
-                ? '引擎休眠中'
+                ? '已休眠'
                 : `DHT: ${snapshot.dhtNodes || 0}${
                     snapshot.trackerCount ? ` · Tracker: ${snapshot.trackerCount}` : ''
                   }`}

@@ -467,9 +467,8 @@ fn build_qb_health_summary(
         checks.push(HealthCheckItem {
             id: "nic".to_string(),
             level: "ok".to_string(),
-            title: format!("物理网卡「{nic}」已绑定"),
-            detail: "qBittorrent (libtorrent 2.0) 已锁定物理网卡直连，防 TUN 代理回环。"
-                .to_string(),
+            title: format!("已绑定网卡 {nic}"),
+            detail: "qBittorrent 下载流量直接走该物理网卡，绕过 TUN 代理。".to_string(),
             action_label: None,
             action_kind: None,
         });
@@ -479,22 +478,22 @@ fn build_qb_health_summary(
             id: "nic".to_string(),
             level: "warn".to_string(),
             title: "未绑定物理网卡".to_string(),
-            detail: "建议绑定物理宽带网卡以防 BT 流量绕行 TUN 代理。".to_string(),
-            action_label: Some("去绑定物理网卡".to_string()),
+            detail: "建议绑定物理网卡，避免流量绕行 TUN 代理。".to_string(),
+            action_label: Some("绑定网卡".to_string()),
             action_kind: Some("engines".to_string()),
         });
     }
 
     let up_text = if upload_limit_kb > 0 {
-        format!("上行限速 {upload_limit_kb} KB/s，分享率 0.05 / 1 分钟自动停种")
+        format!("上传限速 {upload_limit_kb} KB/s，完成后自动停种")
     } else {
-        "当前未限速上行（建议设 200–500 KB/s 防 PCDN）".to_string()
+        "当前未限制上传速率".to_string()
     };
     checks.push(HealthCheckItem {
         id: "engine".to_string(),
         level: "ok".to_string(),
-        title: "libtorrent 2.0 满血引擎（纯 TCP + 加密 + DoH 直连 Tracker）".to_string(),
-        detail: format!("静默托管无弹窗，闲置自动退出归零内存；{up_text}。"),
+        title: "qBittorrent (libtorrent 2.0)".to_string(),
+        detail: format!("后台运行，闲置后自动退出；{up_text}。"),
         action_label: None,
         action_kind: None,
     });
@@ -541,7 +540,7 @@ fn build_qb_health_summary(
                     format_gib(worst_vol.free_bytes)
                 ),
                 detail: format!(
-                    "总容量 {}（已用 {:.0}%），可放心直落 4K 原盘。",
+                    "总容量 {}，已用 {:.0}%。",
                     format_gib(worst_vol.total_bytes),
                     worst_vol.used_percent
                 ),
@@ -573,23 +572,23 @@ fn build_qb_health_summary(
         checks.push(HealthCheckItem {
             id: "sleep".to_string(),
             level: "ok".to_string(),
-            title: "qBittorrent 深度休眠中（0 MB 内存）".to_string(),
-            detail: "点片下载时将静默无窗冷启，闲置达到阈值后自动退出释放内存。".to_string(),
-            action_label: Some("手动唤醒".to_string()),
+            title: "qBittorrent 已休眠".to_string(),
+            detail: "添加任务时会自动启动，闲置达到阈值后自动退出。".to_string(),
+            action_label: Some("启动引擎".to_string()),
             action_kind: Some("wake".to_string()),
         });
     }
 
     let nic_short = active_nic.unwrap_or("默认路由");
     let headline = match worst_level {
-        "error" => "磁盘空间严重不足 · 请先清理或调整目录".to_string(),
+        "error" => "磁盘空间不足，请清理或调整目录".to_string(),
         "warn" => checks
             .iter()
             .find(|c| c.level == "warn")
             .map(|c| c.title.clone())
-            .unwrap_or_else(|| format!("{nic_short} · 存在提醒项")),
-        "idle" => format!("深度休眠 (0 MB) · qBittorrent ({nic_short}) 就绪"),
-        _ => format!("{nic_short} · libtorrent 2.0 满血运行中"),
+            .unwrap_or_else(|| format!("{nic_short} · 存在提醒")),
+        "idle" => format!("已休眠 · qBittorrent ({nic_short})"),
+        _ => format!("{nic_short} · qBittorrent 运行中"),
     };
 
     EngineHealthSummary {

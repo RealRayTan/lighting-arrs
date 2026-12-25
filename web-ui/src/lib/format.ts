@@ -1,19 +1,19 @@
 import type { NavView, StackSnapshot } from './types';
 
 export const BRAND_LABELS: Record<string, string> = {
-  apple: 'Apple TV+ 精选',
-  hbo: 'HBO 殿堂剧集',
-  a24: 'A24 独立影业',
-  disney: 'Disney & Pixar 精选',
-  netflix: 'Netflix 原创高分',
-  scifi: '高分科幻 4K 原盘',
+  apple: 'Apple TV+',
+  hbo: 'HBO',
+  a24: 'A24',
+  disney: 'Disney & Pixar',
+  netflix: 'Netflix',
+  scifi: '高分科幻',
 };
 
 export const VIEW_LABELS: Record<NavView, string> = {
-  discover: '影院首页',
-  search: '蓝光直搜',
+  discover: '首页',
+  search: '片源搜索',
   downloads: '下载队列',
-  engines: '引擎休眠',
+  engines: '引擎',
 };
 
 export function fmtBytes(n: number | undefined | null): string {
@@ -30,6 +30,23 @@ export function fmtBytes(n: number | undefined | null): string {
 
 export function fmtSpeed(bps: number | undefined | null): string {
   return bps && bps > 0 ? `${fmtBytes(bps)}/s` : '0 B/s';
+}
+
+export function splitSpeed(bps: number | undefined | null): {
+  value: number;
+  digits: number;
+  unit: string;
+} {
+  if (!bps || bps <= 0) return { value: 0, digits: 0, unit: 'B/s' };
+  const units = ['B/s', 'KB/s', 'MB/s', 'GB/s', 'TB/s'];
+  let v = bps;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i += 1;
+  }
+  const digits = i >= 3 ? 2 : i >= 2 ? 1 : 0;
+  return { value: Number(v.toFixed(digits)), digits, unit: units[i] };
 }
 
 export function fmtEta(sec: number | undefined | null): string {

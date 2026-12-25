@@ -246,7 +246,7 @@ export function DetailModal({
                     <div className="text-[11px] font-semibold tracking-widest uppercase opacity-65">
                       {personDetail.department || 'FILMOGRAPHY'}
                     </div>
-                    <h2 className="text-2xl font-extrabold sm:text-3xl">{personDetail.name}</h2>
+                    <h2 className="text-2xl font-bold text-balance sm:text-3xl">{personDetail.name}</h2>
                     <div className="text-xs opacity-75">
                       {[personDetail.birthday ? `生于 ${personDetail.birthday}` : '', personDetail.placeOfBirth || '']
                         .filter(Boolean)
@@ -258,13 +258,13 @@ export function DetailModal({
 
               <div className="space-y-6 p-6 sm:p-8">
                 {personDetail.biography && (
-                  <p className="text-sm leading-relaxed opacity-80">
+                  <p className="max-w-2xl text-sm leading-relaxed text-pretty opacity-80">
                     {personDetail.biography.slice(0, 420)}
                     {personDetail.biography.length > 420 ? '…' : ''}
                   </p>
                 )}
                 <div className="space-y-3">
-                  <h3 className="text-base font-bold">代表作品</h3>
+                  <h3 className="text-base font-semibold text-balance">代表作品</h3>
                   <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
                     {(personDetail.knownFor || []).map((c) => (
                       <MediaCard3D
@@ -322,7 +322,7 @@ export function DetailModal({
                       className="max-h-20 max-w-[340px] object-contain object-left-bottom drop-shadow-[0_8px_22px_rgba(0,0,0,0.8)]"
                     />
                   ) : (
-                    <h2 className="text-3xl font-extrabold leading-tight">{titleDetail.title}</h2>
+                    <h2 className="text-3xl font-bold leading-tight text-balance">{titleDetail.title}</h2>
                   )}
                   {titleDetail.originalTitle && titleDetail.originalTitle !== titleDetail.title && (
                     <div className="text-xs opacity-75">
@@ -359,13 +359,15 @@ export function DetailModal({
 
               <div className="space-y-6 p-6 sm:p-8">
                 {titleDetail.overview && (
-                  <p className="text-sm leading-relaxed opacity-85">{titleDetail.overview}</p>
+                  <p className="max-w-2xl text-sm leading-relaxed text-pretty opacity-85">
+                    {titleDetail.overview}
+                  </p>
                 )}
 
                 {/* Cast horizontal pills — unified .lg-pill-btn */}
                 {castList.length > 0 && (
                   <div className="space-y-2.5">
-                    <h3 className="text-sm font-bold">主创与演职员</h3>
+                    <h3 className="text-sm font-semibold">主创与演职员</h3>
                     <div className="-mx-2 flex gap-2.5 overflow-x-auto px-2 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                       {castList.map((p) => (
                         <button
@@ -386,8 +388,8 @@ export function DetailModal({
                             </span>
                           )}
                           <div className="text-left">
-                            <div className="text-xs font-semibold leading-tight">{p.name}</div>
-                            <div className="text-[11px] opacity-60 leading-tight">{p.character}</div>
+                            <div className="text-xs font-semibold leading-snug">{p.name}</div>
+                            <div className="text-[11px] leading-snug opacity-60">{p.character}</div>
                           </div>
                         </button>
                       ))}
@@ -445,7 +447,7 @@ export function DetailModal({
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="flex flex-wrap gap-2">
                         {[
-                          { label: '国内火种优先', on: speedSort, toggle: () => setSpeedSort((v) => !v) },
+                          { label: '速度优先', on: speedSort, toggle: () => setSpeedSort((v) => !v) },
                           { label: '仅磁力', on: magnetOnly, toggle: () => setMagnetOnly((v) => !v) },
                           { label: '隐藏纯 DTS', on: hideDts, toggle: () => setHideDts((v) => !v) },
                         ].map((f) => (
@@ -468,8 +470,8 @@ export function DetailModal({
                   )}
 
                   {releases.length === 0 && !searching ? (
-                    <div className="rounded-2xl border border-dashed border-black/15 px-5 py-9 text-center text-xs opacity-60 dark:border-white/15">
-                      点击「搜索」自动检索片源。
+                    <div className="rounded-2xl border border-dashed border-black/15 px-5 py-9 text-center text-xs text-balance opacity-60 dark:border-white/15">
+                      点击搜索查找片源
                     </div>
                   ) : (
                     <ReleaseList

@@ -105,11 +105,11 @@ export function summarizeEmbeddedProbes(
       if ((p.cnIpv6Peers || 0) > 0) cnHits += 1;
     }
   }
-  const secStr = elapsedMs < 120 ? '缓存秒出' : `${(elapsedMs / 1000).toFixed(1)}s`;
+  const secStr = elapsedMs < 120 ? '来自缓存' : `${(elapsedMs / 1000).toFixed(1)}s`;
   if (probedCount > 0) {
     return cnHits > 0
-      ? `已验活 ${aliveCount}/${probedCount} · 含 ${cnHits} 项国内IPv6 (${secStr})`
-      : `已验活 ${aliveCount}/${probedCount} (${secStr})`;
+      ? `已检测 ${aliveCount}/${probedCount} · ${cnHits} 项含国内 IPv6 (${secStr})`
+      : `已检测 ${aliveCount}/${probedCount} (${secStr})`;
   }
   return secStr;
 }

@@ -1,4 +1,5 @@
-import { useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useRef, type PointerEvent } from 'react';
+import { stepSpring, type Spring } from '@/components/liquid-glass/engine';
 import { pickBackdropPath, tmdbProxyImg } from '@/lib/api';
 import type { MediaCard } from '@/lib/types';
 
@@ -10,6 +11,11 @@ export interface MediaCard3DProps {
   onOpen: (card: MediaCard, lockedBackdropPath: string) => void;
 }
 
+const TILT_SPRING = { omega: 20, zeta: 0.78 };
+const LIFT_SPRING = { omega: 18, zeta: 0.74 };
+const MAGNET_SPRING = { omega: 16, zeta: 0.75 };
+const LOGO_SPRING = { omega: 14, zeta: 0.72 };
+
 export function MediaCard3D({
   card,
   mode = 'landscape',
@@ -18,8 +24,49 @@ export function MediaCard3D({
   onOpen,
 }: MediaCard3DProps) {
   const frameRef = useRef<HTMLDivElement>(null);
-  const rafRef = useRef(0);
-  const [tilting, setTilting] = useState(false);
+  const animRef = useRef<{
+    rx: Spring;
+    ry: Spring;
+    tx: Spring;
+    ty: Spring;
+    sc: Spring;
+    lx: Spring;
+    ly: Spring;
+    tRx: number;
+    tRy: number;
+    tTx: number;
+    tTy: number;
+    tSc: number;
+    tLx: number;
+    tLy: number;
+    hovering: boolean;
+    raf: number;
+    last: number;
+  }>({
+    rx: { x: 0, v: 0 },
+    ry: { x: 0, v: 0 },
+    tx: { x: 0, v: 0 },
+    ty: { x: 0, v: 0 },
+    sc: { x: 1, v: 0 },
+    lx: { x: 0, v: 0 },
+    ly: { x: 0, v: 0 },
+    tRx: 0,
+    tRy: 0,
+    tTx: 0,
+    tTy: 0,
+    tSc: 1,
+    tLx: 0,
+    tLy: 0,
+    hovering: false,
+    raf: 0,
+    last: 0,
+  });
+
+  useEffect(() => {
+    return () => {
+      if (animRef.current.raf) cancelAnimationFrame(animRef.current.raf);
+    };
+  }, []);
 
   const isPortrait = mode === 'portrait' || card.kind === 'person';
   const pickedBgPath = isPortrait ? '' : pickBackdropPath(card, artSeed);
@@ -35,34 +82,112 @@ export function MediaCard3D({
     subParts.push(card.kind === 'tv' ? '剧集' : card.kind === 'person' ? '影人' : '电影');
   }
 
+  const prefersReducedMotion = () =>
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const wake = () => {
+    const a = animRef.current;
+    if (a.raf) return;
+    a.last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - a.last) / 1000));
+      a.last = now;
+      const m1 = stepSpring(a.rx, a.tRx, TILT_SPRING, dt);
+      const m2 = stepSpring(a.ry, a.tRy, TILT_SPRING, dt);
+      const m3 = stepSpring(a.tx, a.tTx, MAGNET_SPRING, dt);
+      const m4 = stepSpring(a.ty, a.tTy, LIFT_SPRING, dt);
+      const m5 = stepSpring(a.sc, a.tSc, LIFT_SPRING, dt);
+      const m6 = stepSpring(a.lx, a.tLx, LOGO_SPRING, dt);
+      const m7 = stepSpring(a.ly, a.tLy, LOGO_SPRING, dt);
+      const el = frameRef.current;
+      if (el) {
+        el.style.setProperty('--rx', `${a.rx.x.toFixed(2)}deg`);
+        el.style.setProperty('--ry', `${a.ry.x.toFixed(2)}deg`);
+        el.style.setProperty('--tx', `${a.tx.x.toFixed(2)}px`);
+        el.style.setProperty('--ty', `${a.ty.x.toFixed(2)}px`);
+        el.style.setProperty('--sc', a.sc.x.toFixed(4));
+        el.style.setProperty('--lx', `${a.lx.x.toFixed(2)}px`);
+        el.style.setProperty('--ly', `${a.ly.x.toFixed(2)}px`);
+      }
+      if (m1 || m2 || m3 || m4 || m5 || m6 || m7) {
+        a.raf = requestAnimationFrame(tick);
+      } else {
+        a.raf = 0;
+      }
+    };
+    a.raf = requestAnimationFrame(tick);
+  };
+
+  const onPointerEnter = (ev: PointerEvent<HTMLDivElement>) => {
+    if (prefersReducedMotion()) return;
+    const a = animRef.current;
+    a.hovering = true;
+    a.tSc = 1.026;
+    a.tTy = -5;
+    if (ev.pointerType === 'mouse') {
+      const el = frameRef.current;
+      if (el) {
+        const r = el.getBoundingClientRect();
+        const px = (ev.clientX - r.left) / Math.max(1, r.width);
+        const py = (ev.clientY - r.top) / Math.max(1, r.height);
+        el.style.setProperty('--mx', `${(px * 100).toFixed(1)}%`);
+        el.style.setProperty('--my', `${(py * 100).toFixed(1)}%`);
+      }
+    }
+    wake();
+  };
+
   const onPointerMove = (ev: PointerEvent<HTMLDivElement>) => {
     const el = frameRef.current;
-    if (!el || rafRef.current) return;
-    const { clientX, clientY } = ev;
-    rafRef.current = requestAnimationFrame(() => {
-      rafRef.current = 0;
-      const r = el.getBoundingClientRect();
-      const px = (clientX - r.left) / r.width;
-      const py = (clientY - r.top) / r.height;
-      const nx = (px - 0.5) * 2;
-      const ny = (py - 0.5) * 2;
-      el.style.setProperty('--mx', `${(px * 100).toFixed(1)}%`);
-      el.style.setProperty('--my', `${(py * 100).toFixed(1)}%`);
-      el.style.setProperty('--rx', `${(-ny * 3.2).toFixed(2)}deg`);
-      el.style.setProperty('--ry', `${(nx * 3.2).toFixed(2)}deg`);
-      el.style.setProperty('--lx', `${(-nx * 5).toFixed(1)}px`);
-      el.style.setProperty('--ly', `${(-ny * 4).toFixed(1)}px`);
-    });
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const px = Math.max(0, Math.min(1, (ev.clientX - r.left) / Math.max(1, r.width)));
+    const py = Math.max(0, Math.min(1, (ev.clientY - r.top) / Math.max(1, r.height)));
+    el.style.setProperty('--mx', `${(px * 100).toFixed(1)}%`);
+    el.style.setProperty('--my', `${(py * 100).toFixed(1)}%`);
+    if (ev.pointerType !== 'mouse' || prefersReducedMotion()) return;
+
+    const nx = (px - 0.5) * 2;
+    const ny = (py - 0.5) * 2;
+    const a = animRef.current;
+    a.hovering = true;
+    a.tRx = -ny * 3.4;
+    a.tRy = nx * 3.4;
+    a.tTx = nx * 3.5;
+    a.tTy = -5 + ny * 2.5;
+    a.tSc = 1.026;
+    a.tLx = -nx * 5.5;
+    a.tLy = -ny * 4.2;
+    wake();
+  };
+
+  const onPointerDown = () => {
+    if (prefersReducedMotion()) return;
+    animRef.current.tSc = 0.98;
+    wake();
+  };
+
+  const onPointerUp = () => {
+    if (prefersReducedMotion()) return;
+    const a = animRef.current;
+    a.tSc = a.hovering ? 1.026 : 1;
+    wake();
   };
 
   const resetTilt = () => {
-    setTilting(false);
-    const el = frameRef.current;
-    if (!el) return;
-    el.style.setProperty('--rx', '0deg');
-    el.style.setProperty('--ry', '0deg');
-    el.style.setProperty('--lx', '0px');
-    el.style.setProperty('--ly', '0px');
+    const a = animRef.current;
+    a.hovering = false;
+    a.tRx = 0;
+    a.tRy = 0;
+    a.tTx = 0;
+    a.tTy = 0;
+    a.tSc = 1;
+    a.tLx = 0;
+    a.tLy = 0;
+    if (!prefersReducedMotion()) {
+      wake();
+    }
   };
 
   const widthClass = inGrid
@@ -80,19 +205,18 @@ export function MediaCard3D({
       {/* Liquid Glass Bezel Poster Frame */}
       <div
         ref={frameRef}
-        onPointerEnter={() => setTilting(true)}
+        onPointerEnter={onPointerEnter}
         onPointerMove={onPointerMove}
+        onPointerDown={onPointerDown}
+        onPointerUp={onPointerUp}
         onPointerLeave={resetTilt}
-        className={`relative overflow-hidden rounded-[20px] bg-neutral-200 p-[3px] shadow-[0_14px_32px_-12px_rgba(0,0,0,0.35)] ring-1 ring-black/10 dark:bg-white/[0.08] dark:shadow-[0_18px_40px_-14px_rgba(0,0,0,0.85)] dark:ring-white/20 ${
+        onPointerCancel={resetTilt}
+        className={`relative overflow-hidden rounded-[20px] bg-neutral-200 p-[3px] shadow-[0_14px_32px_-12px_rgba(0,0,0,0.35)] ring-1 ring-black/10 transition-[box-shadow,ring-color] duration-250 ease-out dark:bg-white/[0.08] dark:shadow-[0_18px_40px_-14px_rgba(0,0,0,0.85)] dark:ring-white/20 ${
           isPortrait ? 'aspect-[2/3]' : 'aspect-video'
-        } ${
-          tilting
-            ? 'transition-[box-shadow] duration-150'
-            : 'transition-all duration-300 ease-out'
-        } group-hover:-translate-y-1.5 group-hover:scale-[1.028] group-hover:ring-white/45 group-hover:shadow-[0_24px_48px_-14px_rgba(0,0,0,0.55)] group-active:scale-[0.98]`}
+        } group-hover:ring-white/45 group-hover:shadow-[0_24px_48px_-14px_rgba(0,0,0,0.55)]`}
         style={{
           transform:
-            'perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg))',
+            'translate3d(var(--tx, 0px), var(--ty, 0px), 0) scale(var(--sc, 1)) perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg))',
           backgroundImage:
             'linear-gradient(145deg, rgba(255,255,255,0.48) 0%, rgba(255,255,255,0.10) 38%, rgba(255,255,255,0.04) 68%, rgba(255,255,255,0.28) 100%)',
         }}
@@ -104,7 +228,7 @@ export function MediaCard3D({
               alt={card.title}
               loading="lazy"
               decoding="async"
-              className="size-full object-cover object-[center_18%] transition-transform duration-500 group-hover:scale-105"
+              className="size-full object-cover object-[center_18%] transition-transform duration-500 ease-out motion-reduce:transition-none group-hover:scale-105 motion-reduce:group-hover:scale-100"
             />
           ) : (
             <div className="grid size-full place-items-center p-4 text-center text-sm font-semibold text-white/65">
@@ -163,10 +287,10 @@ export function MediaCard3D({
       </div>
 
       <div className="flex flex-col gap-0.5 px-1">
-        <div className="truncate text-[13.5px] font-semibold text-neutral-900 dark:text-white/92">
+        <div className="truncate text-[13.5px] font-semibold leading-snug text-neutral-900 dark:text-white/92">
           {card.title}
         </div>
-        <div className="truncate text-xs text-neutral-500 dark:text-white/55">
+        <div className="truncate text-xs leading-snug text-neutral-500 dark:text-white/55">
           {subParts.join(' · ')}
         </div>
       </div>
