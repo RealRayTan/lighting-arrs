@@ -27,15 +27,18 @@ export type GlassSelectProps = {
   placeholder?: string
   disabled?: boolean
   name?: string
+  /** `pill`: standalone liquid-glass pill trigger (default). `field`: compact h-10 rounded-xl form field trigger that aligns with adjacent text inputs while keeping the liquid-glass popup list. */
+  variant?: 'pill' | 'field'
   /** `quick`: it opens in 250 ms and shuts in 200 (Emil Kowalski's timings for a list that opens), the same motion played faster. Default: the page's tempo (`setGlassTempo`), else `default`, the time it was made with. */
   tempo?: GlassTempo
   className?: string
 }
 
-export function GlassSelect({ label, options, value, defaultValue, onValueChange, placeholder, disabled, name, tempo, className = '' }: GlassSelectProps) {
+export function GlassSelect({ label, options, value, defaultValue, onValueChange, placeholder, disabled, name, variant = 'pill', tempo, className = '' }: GlassSelectProps) {
   const popup = useGlassPopup({ matchWidth: true, tempo })
   const controlled = value !== undefined ? { value } : {}
   const initial = defaultValue !== undefined ? { defaultValue } : {}
+  const isField = variant === 'field'
 
   return (
     <Select
@@ -46,15 +49,23 @@ export function GlassSelect({ label, options, value, defaultValue, onValueChange
       disabled={disabled}
       name={name}
     >
-      <div className={`flex w-64 flex-col gap-2 ${className}`}>
-        <SelectLabel className="text-sm font-medium text-neutral-900 dark:text-white">{label}</SelectLabel>
+      <div className={`flex w-64 flex-col ${isField ? 'gap-1.5' : 'gap-2'} ${className}`}>
+        <SelectLabel className={isField ? 'block text-xs font-semibold text-neutral-900 dark:text-[#f5f5f7]' : 'text-sm font-medium text-neutral-900 dark:text-white'}>
+          {label}
+        </SelectLabel>
         <SelectTrigger
-          data-glass-host=""
-          className="flex h-12 w-full cursor-pointer items-center justify-between rounded-full border border-black/10 bg-white/60 pr-4 pl-5 text-[15px] font-medium text-neutral-900 outline-none select-none focus-visible:ring-2 focus-visible:ring-[#3291FF] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/15 dark:bg-white/10 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900"
+          data-glass-host={isField ? undefined : ''}
+          className={
+            isField
+              ? 'flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-black/12 bg-white/75 px-3.5 text-sm font-normal text-neutral-900 outline-none select-none transition-colors hover:border-black/20 focus-visible:border-sky-500 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/14 dark:bg-white/[0.07] dark:text-[#f5f5f7] dark:hover:border-white/25'
+              : 'flex h-12 w-full cursor-pointer items-center justify-between rounded-full border border-black/10 bg-white/60 pr-4 pl-5 text-[15px] font-medium text-neutral-900 outline-none select-none focus-visible:ring-2 focus-visible:ring-[#3291FF] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/15 dark:bg-white/10 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900'
+          }
         >
-          <GlassPopupAnchor popup={popup} />
-          <SelectValue />
-          <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4 shrink-0 opacity-60">
+          {!isField && <GlassPopupAnchor popup={popup} />}
+          <span className="min-w-0 truncate">
+            <SelectValue />
+          </span>
+          <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" className="size-4 shrink-0 opacity-65">
             <path d="m6 9 6 6 6-6" />
           </svg>
         </SelectTrigger>
@@ -62,18 +73,18 @@ export function GlassSelect({ label, options, value, defaultValue, onValueChange
       <SelectContent
         data-glass-popup=""
         data-glass-skip=""
-        sideOffset={12}
-        className="rounded-3xl p-1.5 text-[15px] text-neutral-900 outline-none data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900"
+        sideOffset={isField ? 8 : 12}
+        className={`rounded-2xl p-1.5 ${isField ? 'text-sm' : 'rounded-3xl text-[15px]'} text-neutral-900 outline-none data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900`}
       >
         <GlassPopupSurface popup={popup} />
-        <SelectList className="max-h-72 overflow-y-auto rounded-[18px] outline-none">
+        <SelectList className="max-h-72 overflow-y-auto rounded-[14px] outline-none">
           {options.map((o, i) => (
             <SelectItem
               key={o.value}
               value={o.value}
               disabled={o.disabled}
               style={{ '--glass-i': i } as CSSProperties}
-              className="relative flex h-10 cursor-pointer items-center rounded-2xl px-3.5 font-medium outline-none select-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 data-[highlighted]:bg-black/8 data-[selected]:font-semibold dark:data-[highlighted]:bg-white/12"
+              className="relative flex h-9 cursor-pointer items-center rounded-xl px-3 font-medium outline-none select-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 data-[highlighted]:bg-black/8 data-[selected]:font-semibold dark:data-[highlighted]:bg-white/12"
             >
               {o.label}
             </SelectItem>

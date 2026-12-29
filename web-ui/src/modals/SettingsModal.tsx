@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { X } from 'lucide-react';
+import { Loader2, X } from 'lucide-react';
 import { GlassButton } from '@/components/liquid-glass';
 import { Switch } from '@/components/liquid-glass/controls/Switch';
 import { GlassDialog, GlassDialogContent } from '@/components/liquid-glass/glass-dialog';
 import { GlassSelect } from '@/components/liquid-glass/glass-select';
 import { toast } from '@/components/liquid-glass/glass-toast';
+import { ZhHeading } from '@/components/shared/ZhHeading';
 import { apiJson } from '@/lib/api';
 import { fmtBytes } from '@/lib/format';
 import type { DiskSummary, StackSnapshot } from '@/lib/types';
@@ -86,27 +87,34 @@ export function SettingsModal({
   return (
     <GlassDialog open={open} onOpenChange={(v) => !v && onClose()}>
       <GlassDialogContent
-        dim={0.58}
+        dim={0.54}
+        tint={isDark ? 0.72 : 0.84}
+        blur={16}
+        optics={{
+          borderAlpha: isDark ? 0.22 : 0.12,
+          borderWidth: 0.75,
+          dark: { tintColor: '#12141b', borderColor: '#ffffff', borderAlpha: 0.22 },
+        }}
         className="!w-[min(660px,calc(100vw-24px))] !max-h-[calc(100dvh-32px)] !rounded-[28px] !p-0"
       >
         <form
           onSubmit={handleSubmit}
-          className="relative z-10 max-h-[calc(100dvh-32px)] space-y-6 overflow-y-auto rounded-[28px] bg-[#f7f8fa] p-6 text-neutral-900 dark:bg-[#111217] dark:text-[#f5f5f7] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="relative z-10 max-h-[calc(100dvh-32px)] space-y-6 overflow-y-auto overscroll-contain rounded-[28px] p-6 text-neutral-900 dark:text-[#f5f5f7] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-xl font-semibold text-balance">设置</h2>
+            <ZhHeading as="h2" text="设置" className="text-xl font-semibold" />
             <GlassButton
               size="sm"
-              material="clear"
+              material="tinted"
               aria-label="关闭设置"
               onClick={onClose}
-              className="!size-9 !px-0"
+              className="!size-9 !px-0 bg-black/[0.07] text-neutral-800 dark:bg-white/12 dark:text-white"
             >
-              <X className="size-4" />
+              <X className="size-4" strokeWidth={2.25} />
             </GlassButton>
           </div>
 
-          {/* Grouped by proximity: tight within fields (4-6px), medium within group (14px), generous between groups (24px), zero extra dividers */}
+          {/* Grouped by proximity: tight within fields (6px), medium within group (14px), generous between groups (24px), zero extra dividers */}
           <div className="space-y-6 text-xs">
             {/* Group 1: Metadata & Media Server APIs */}
             <div className="space-y-3.5">
@@ -118,9 +126,9 @@ export function SettingsModal({
                   onChange={(e) => setTmdbKey(e.target.value)}
                   placeholder="输入新 Key 覆盖，或输入 __CLEAR__ 清除"
                   autoComplete="off"
-                  className="h-10 w-full rounded-xl border border-black/12 bg-white px-3.5 text-sm outline-none focus:border-sky-500 dark:border-white/14 dark:bg-white/[0.06]"
+                  className="h-10 w-full rounded-xl border border-black/12 bg-white/75 px-3.5 text-sm outline-none focus:border-sky-500 dark:border-white/14 dark:bg-white/[0.07]"
                 />
-                <span className="mt-1 block opacity-60">
+                <span className="mt-1 block min-h-[1rem] opacity-65">
                   {status?.hasTmdbKey
                     ? '✓ 已配置（支持 v3 Key 或 v4 Token，留空不变）'
                     : '未配置（支持 v3 Key 或 v4 Token）'}
@@ -135,9 +143,9 @@ export function SettingsModal({
                   onChange={(e) => setJellyfinKey(e.target.value)}
                   placeholder="输入新 Key 覆盖，或输入 __CLEAR__ 清除"
                   autoComplete="off"
-                  className="h-10 w-full rounded-xl border border-black/12 bg-white px-3.5 text-sm outline-none focus:border-sky-500 dark:border-white/14 dark:bg-white/[0.06]"
+                  className="h-10 w-full rounded-xl border border-black/12 bg-white/75 px-3.5 text-sm outline-none focus:border-sky-500 dark:border-white/14 dark:bg-white/[0.07]"
                 />
-                <span className="mt-1 block opacity-60">
+                <span className="mt-1 block min-h-[1rem] opacity-65">
                   {status?.hasJellyfinKey
                     ? '✓ 已配置，入库后自动刷新媒体库'
                     : '未配置（用于入库后自动刷新媒体库）'}
@@ -145,12 +153,13 @@ export function SettingsModal({
               </label>
             </div>
 
-            {/* Group 2: Download Engine & Storage Directories */}
+            {/* Group 2: Download Engine & Storage Directories (uniform h-10 rounded-xl geometry) */}
             <div className="space-y-3.5">
               <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 <div className="overflow-visible">
                   {/* Contract anchor: first option is embeddedRqbit */}
                   <GlassSelect
+                    variant="field"
                     label="下载引擎"
                     value={downloadEngine}
                     onValueChange={(v) => v && setDownloadEngine(v)}
@@ -168,37 +177,37 @@ export function SettingsModal({
                   />
                 </div>
 
-                <label className="block">
-                  <span className="mb-1.5 block font-semibold">引擎数据目录</span>
+                <label className="flex flex-col gap-1.5">
+                  <span className="block font-semibold">引擎数据目录</span>
                   <input
                     type="text"
                     value={installDir}
                     onChange={(e) => setInstallDir(e.target.value)}
                     placeholder="D:\LightingArrs"
-                    className="h-12 w-full rounded-xl border border-black/12 bg-white px-3.5 font-mono text-[13px] outline-none focus:border-sky-500 dark:border-white/14 dark:bg-white/[0.06]"
+                    className="h-10 w-full rounded-xl border border-black/12 bg-white/75 px-3.5 font-mono text-[13px] outline-none focus:border-sky-500 dark:border-white/14 dark:bg-white/[0.07]"
                   />
                 </label>
               </div>
 
               <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                <label className="block">
-                  <span className="mb-1.5 block font-semibold">电影目录</span>
+                <label className="flex flex-col gap-1.5">
+                  <span className="block font-semibold">电影目录</span>
                   <input
                     type="text"
                     value={moviesDir}
                     onChange={(e) => setMoviesDir(e.target.value)}
                     placeholder="D:\电影"
-                    className="h-10 w-full rounded-xl border border-black/12 bg-white px-3.5 text-sm outline-none focus:border-sky-500 dark:border-white/14 dark:bg-white/[0.06]"
+                    className="h-10 w-full rounded-xl border border-black/12 bg-white/75 px-3.5 text-sm outline-none focus:border-sky-500 dark:border-white/14 dark:bg-white/[0.07]"
                   />
                 </label>
-                <label className="block">
-                  <span className="mb-1.5 block font-semibold">剧集目录</span>
+                <label className="flex flex-col gap-1.5">
+                  <span className="block font-semibold">剧集目录</span>
                   <input
                     type="text"
                     value={tvDir}
                     onChange={(e) => setTvDir(e.target.value)}
                     placeholder="D:\电视剧"
-                    className="h-10 w-full rounded-xl border border-black/12 bg-white px-3.5 text-sm outline-none focus:border-sky-500 dark:border-white/14 dark:bg-white/[0.06]"
+                    className="h-10 w-full rounded-xl border border-black/12 bg-white/75 px-3.5 text-sm outline-none focus:border-sky-500 dark:border-white/14 dark:bg-white/[0.07]"
                   />
                 </label>
               </div>
@@ -210,7 +219,7 @@ export function SettingsModal({
                     return (
                       <div
                         key={v.root}
-                        className="space-y-1.5 rounded-xl border border-black/8 bg-white p-3 tabular-nums dark:border-white/10 dark:bg-[#181920]"
+                        className="space-y-1.5 rounded-xl bg-black/[0.045] p-3 tabular-nums dark:bg-white/[0.06]"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-semibold">
@@ -222,7 +231,7 @@ export function SettingsModal({
                                 ? 'text-[#ff453a]'
                                 : v.lowSpace
                                   ? 'text-[#ff9f0a]'
-                                  : 'opacity-70'
+                                  : 'opacity-75'
                             }
                           >
                             剩余 <strong className="whitespace-nowrap">{fmtBytes(v.freeBytes)}</strong> /{' '}
@@ -230,14 +239,14 @@ export function SettingsModal({
                             {pct}%）
                           </span>
                         </div>
-                        <div className="h-1.5 overflow-hidden rounded-full bg-black/10 dark:bg-white/12">
+                        <div className="h-1.5 overflow-hidden rounded-full bg-black/10 dark:bg-white/14">
                           <div
                             className={`h-full rounded-full ${
                               v.criticalSpace
                                 ? 'bg-[#ff453a]'
                                 : v.lowSpace
                                   ? 'bg-[#ff9f0a]'
-                                  : 'bg-neutral-800 dark:bg-white/75'
+                                  : 'bg-neutral-800 dark:bg-white/80'
                             }`}
                             style={{ width: `${pct}%` }}
                           />
@@ -252,8 +261,8 @@ export function SettingsModal({
             {/* Group 3: Sleep Governance, Upload Cap & System Autostart */}
             <div className="space-y-3.5">
               <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                <label className="block">
-                  <span className="mb-1.5 block font-semibold">
+                <label className="flex flex-col gap-1.5">
+                  <span className="block font-semibold">
                     闲置自动休眠（分钟，0 表示不休眠）
                   </span>
                   <input
@@ -262,11 +271,11 @@ export function SettingsModal({
                     max={240}
                     value={idleMins}
                     onChange={(e) => setIdleMins(e.target.value)}
-                    className="h-10 w-full rounded-xl border border-black/12 bg-white px-3.5 text-sm outline-none focus:border-sky-500 dark:border-white/14 dark:bg-white/[0.06]"
+                    className="h-10 w-full rounded-xl border border-black/12 bg-white/75 px-3.5 text-sm outline-none focus:border-sky-500 dark:border-white/14 dark:bg-white/[0.07]"
                   />
                 </label>
-                <label className="block">
-                  <span className="mb-1.5 block font-semibold">
+                <label className="flex flex-col gap-1.5">
+                  <span className="block font-semibold">
                     全局上传限速（KB/s，0 不限速）
                   </span>
                   <input
@@ -275,16 +284,16 @@ export function SettingsModal({
                     max={100000}
                     value={uploadLimit}
                     onChange={(e) => setUploadLimit(e.target.value)}
-                    className="h-10 w-full rounded-xl border border-black/12 bg-white px-3.5 text-sm outline-none focus:border-sky-500 dark:border-white/14 dark:bg-white/[0.06]"
+                    className="h-10 w-full rounded-xl border border-black/12 bg-white/75 px-3.5 text-sm outline-none focus:border-sky-500 dark:border-white/14 dark:bg-white/[0.07]"
                   />
                 </label>
               </div>
 
-              {/* Official Liquid Glass Switch for Windows Autostart */}
-              <div className="flex items-center justify-between gap-4 rounded-xl border border-black/8 bg-white px-4 py-3 overflow-visible dark:border-white/10 dark:bg-[#181920]">
+              {/* Official Liquid Glass Switch for Windows Autostart (pale fill only, no box-in-box border) */}
+              <div className="flex items-center justify-between gap-4 rounded-xl bg-black/[0.045] px-4 py-3 overflow-visible dark:bg-white/[0.06]">
                 <div>
                   <div className="font-semibold">开机自启</div>
-                  <div className="mt-1 opacity-60">
+                  <div className="mt-1 opacity-65">
                     随系统启动至托盘，后台引擎按需唤醒
                   </div>
                 </div>
@@ -304,7 +313,7 @@ export function SettingsModal({
             <button
               type="button"
               onClick={onClose}
-              className="h-10 rounded-full px-4 text-xs font-medium opacity-70 hover:opacity-100"
+              className="h-10 rounded-full px-4 text-xs font-medium whitespace-nowrap opacity-70 hover:opacity-100"
             >
               取消
             </button>
@@ -313,9 +322,11 @@ export function SettingsModal({
               size="md"
               material="tinted"
               disabled={saving}
-              className="bg-[#ff5e00] text-white"
+              aria-busy={saving}
+              aria-label={saving ? '正在保存设置' : '保存设置'}
+              className="min-w-[5.25rem] bg-[#ff5e00] text-white"
             >
-              {saving ? '保存中...' : '保存'}
+              {saving ? <Loader2 className="size-4 animate-spin" /> : '保存'}
             </GlassButton>
           </div>
         </form>

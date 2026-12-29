@@ -1,8 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Info, Loader2, Pause, Play } from 'lucide-react';
-import { GlassButton, GlassTabs } from '@/components/liquid-glass';
+import {
+  GlassButton,
+  GlassButtonGroup,
+  GlassButtonGroupItem,
+  GlassButtonGroupSeparator,
+  GlassTabs,
+} from '@/components/liquid-glass';
 import { MagneticPill } from '@/components/shared/MagneticPill';
 import { MediaCard3D } from '@/components/shared/MediaCard3D';
+import { ZhHeading } from '@/components/shared/ZhHeading';
 import { pickBackdropPath, tmdbProxyImg } from '@/lib/api';
 import { BRAND_LABELS } from '@/lib/format';
 import type { HomeDiscoverPayload, MediaCard, StackSnapshot } from '@/lib/types';
@@ -76,9 +83,11 @@ export function DiscoverView({
     return (
       <section className="mx-auto max-w-[1440px] px-5 pt-22 pb-20 sm:px-12">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl font-semibold tracking-tight text-balance sm:text-3xl">
-            {BRAND_LABELS[activeBrand] || activeBrand}
-          </h1>
+          <ZhHeading
+            as="h1"
+            text={BRAND_LABELS[activeBrand] || activeBrand}
+            className="text-2xl font-semibold tracking-tight sm:text-3xl"
+          />
           <GlassButton size="sm" material="clear" onClick={onClearBrand}>
             返回首页
           </GlassButton>
@@ -184,7 +193,7 @@ export function DiscoverView({
             className="pointer-events-none absolute inset-0"
             style={{
               background:
-                'linear-gradient(to top, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.56) 26%, rgba(0,0,0,0.16) 58%, rgba(0,0,0,0.30) 100%)',
+                'linear-gradient(to top, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.58) 26%, rgba(0,0,0,0.14) 56%, rgba(0,0,0,0.22) 78%, rgba(0,0,0,0.54) 100%)',
             }}
           />
           <div
@@ -211,33 +220,49 @@ export function DiscoverView({
                   }}
                   className="view-enter max-w-2xl cursor-pointer space-y-3.5 text-left outline-none"
                 >
-                  {/* Unified Read-only Metadata Chips (.lg-chip-meta) */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="lg-chip-meta">4K UHD</span>
-                    <span className="lg-chip-meta">
-                      {currentHero.kind === 'tv' ? '整季剧集' : '院线电影'}
+                  {/* Editorial read-only cinema metadata (single spec mark + dot-separated typography, no faux-button pills) */}
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] font-medium text-white/88 drop-shadow-[0_1px_6px_rgba(0,0,0,0.65)]">
+                    <span className="rounded border border-white/30 bg-black/25 px-1.5 py-0.5 text-[11px] font-bold tracking-wide text-white/95">
+                      4K UHD
                     </span>
-                    {currentHero.year && <span className="lg-chip-meta">{currentHero.year}</span>}
+                    <span>{currentHero.kind === 'tv' ? '整季剧集' : '院线电影'}</span>
+                    {currentHero.year && (
+                      <>
+                        <span aria-hidden="true" className="opacity-45">·</span>
+                        <span className="tabular-nums">{currentHero.year}</span>
+                      </>
+                    )}
                     {currentHero.rating > 0 && (
-                      <span className="lg-chip-meta">★ {currentHero.rating.toFixed(1)}</span>
+                      <>
+                        <span aria-hidden="true" className="opacity-45">·</span>
+                        <span className="font-semibold tabular-nums text-white">★ {currentHero.rating.toFixed(1)}</span>
+                      </>
                     )}
                     {currentHero.originalTitle && currentHero.originalTitle !== currentHero.title && (
-                      <span className="lg-chip-meta !font-medium !opacity-90">
-                        {currentHero.originalTitle}
-                      </span>
+                      <>
+                        <span aria-hidden="true" className="opacity-45">·</span>
+                        <span className="opacity-80">{currentHero.originalTitle}</span>
+                      </>
                     )}
                   </div>
 
                   {heroLogoUrl ? (
-                    <img
-                      src={heroLogoUrl}
-                      alt={currentHero.title}
-                      className="max-h-[clamp(64px,10vw,112px)] max-w-[min(440px,78vw)] object-contain object-left-bottom drop-shadow-[0_10px_28px_rgba(0,0,0,0.8)]"
-                    />
+                    <div
+                      data-logo-slot=""
+                      className="flex h-[clamp(64px,9vw,108px)] items-end"
+                    >
+                      <img
+                        src={heroLogoUrl}
+                        alt={currentHero.title}
+                        className="max-h-full max-w-[min(440px,78vw)] object-contain object-left-bottom drop-shadow-[0_10px_28px_rgba(0,0,0,0.8)]"
+                      />
+                    </div>
                   ) : (
-                    <h1 className="text-4xl font-extrabold tracking-tight text-balance text-white drop-shadow sm:text-5xl">
-                      {currentHero.title}
-                    </h1>
+                    <ZhHeading
+                      as="h1"
+                      text={currentHero.title}
+                      className="text-4xl font-extrabold tracking-tight text-white drop-shadow sm:text-5xl"
+                    />
                   )}
 
                   {currentHero.overview && (
@@ -247,45 +272,52 @@ export function DiscoverView({
                   )}
                 </div>
 
-                {/* Right-bottom Hero controls: icon-only Detail button + Pause + 01..06 GlassTabs */}
+                {/* Right-bottom Hero controls: unified GlassButtonGroup (Detail + Pause) beside 01..06 GlassTabs */}
                 <div className="flex shrink-0 items-center gap-2.5 self-start overflow-visible lg:self-end">
-                  <GlassButton
-                    size="sm"
+                  <GlassButtonGroup
                     material="clear"
-                    title="详情与剧照"
-                    aria-label="详情与剧照"
-                    onClick={() => onOpenTitle(currentHero, false, heroBgPath)}
-                    className="!size-8 !px-0"
+                    tint={0.54}
+                    size="sm"
+                    aria-label="推荐影片控制"
                   >
-                    <Info className="size-4" />
-                  </GlassButton>
+                    <GlassButtonGroupItem
+                      title="详情与剧照"
+                      aria-label="详情与剧照"
+                      onClick={() => onOpenTitle(currentHero, false, heroBgPath)}
+                    >
+                      <Info className="size-3.5" strokeWidth={2.25} />
+                    </GlassButtonGroupItem>
+                    {heroItems.length > 1 && (
+                      <>
+                        <GlassButtonGroupSeparator />
+                        <GlassButtonGroupItem
+                          title={heroPaused ? '继续轮播' : '暂停轮播'}
+                          aria-label={heroPaused ? '继续轮播' : '暂停轮播'}
+                          onClick={() => setHeroPaused((p) => !p)}
+                        >
+                          {heroPaused ? (
+                            <Play className="size-3.5 translate-x-[1px]" strokeWidth={2.25} />
+                          ) : (
+                            <Pause className="size-3.5" strokeWidth={2.25} />
+                          )}
+                        </GlassButtonGroupItem>
+                      </>
+                    )}
+                  </GlassButtonGroup>
 
                   {heroItems.length > 1 && (
-                    <>
-                      <GlassButton
-                        size="sm"
-                        material="clear"
-                        title={heroPaused ? '继续轮播' : '暂停轮播'}
-                        aria-label={heroPaused ? '继续轮播' : '暂停轮播'}
-                        onClick={() => setHeroPaused((p) => !p)}
-                        className="!size-8 !px-0"
-                      >
-                        {heroPaused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
-                      </GlassButton>
-
-                      <GlassTabs
-                        aria-label="切换推荐影片"
-                        size="sm"
-                        value={String(safeIdx)}
-                        onValueChange={(v) => setHeroIdx(Number(v))}
-                        className="border border-white/18 bg-black/55 backdrop-blur-md [&_button]:text-white/75 [&_button[aria-checked=true]]:text-white"
-                        highlightClassName="bg-[#2c303b]"
-                        options={heroItems.map((_, i) => ({
-                          value: String(i),
-                          label: `0${i + 1}`,
-                        }))}
-                      />
-                    </>
+                    <GlassTabs
+                      aria-label="切换推荐影片"
+                      size="sm"
+                      value={String(safeIdx)}
+                      onValueChange={(v) => setHeroIdx(Number(v))}
+                      className="border border-white/16 bg-black/52 backdrop-blur-md [&_button]:text-white/75 [&_button[aria-checked=true]]:text-white"
+                      highlightClassName="bg-[#2c303b]"
+                      options={heroItems.map((_, i) => ({
+                        value: String(i),
+                        label: `0${i + 1}`,
+                      }))}
+                    />
                   )}
                 </div>
               </div>
@@ -315,7 +347,7 @@ export function DiscoverView({
             if (shelf.mode === 'brands') {
               return (
                 <section key={shelf.id} className="space-y-3.5">
-                  <h2 className="text-lg font-semibold tracking-tight text-balance">{shelf.title}</h2>
+                  <ZhHeading as="h2" text={shelf.title} className="text-lg font-semibold tracking-tight" />
                   {/* Unified interactive glass pill buttons with subtle magnetic spring pull */}
                   <div className="flex flex-wrap gap-2.5">
                     {Object.entries(BRAND_LABELS).map(([k, label]) => (
@@ -323,7 +355,7 @@ export function DiscoverView({
                         key={k}
                         maxOffset={4}
                         onClick={() => onSelectBrand(k)}
-                        className="lg-pill-btn h-10 px-5 font-semibold"
+                        className="lg-pill-btn h-10 px-5"
                       >
                         {label}
                       </MagneticPill>
@@ -376,9 +408,11 @@ function ShelfRow({
 
   return (
     <section className="group/shelf space-y-2">
-      <h2 className="text-lg font-semibold tracking-tight text-balance text-neutral-900 dark:text-white/95">
-        {title}
-      </h2>
+      <ZhHeading
+        as="h2"
+        text={title}
+        className="text-lg font-semibold tracking-tight text-neutral-900 dark:text-white/95"
+      />
       <div className="relative">
         <div className="pointer-events-none absolute top-[40%] left-2 z-20 -translate-y-1/2 opacity-0 transition-opacity duration-200 group-hover/shelf:pointer-events-auto group-hover/shelf:opacity-100">
           <GlassButton
@@ -388,7 +422,7 @@ function ShelfRow({
             onClick={() => scrollByDir(-1)}
             className="!size-10 !px-0"
           >
-            <ChevronLeft className="size-5" />
+            <ChevronLeft className="size-5" strokeWidth={2.25} />
           </GlassButton>
         </div>
 
@@ -416,7 +450,7 @@ function ShelfRow({
             onClick={() => scrollByDir(1)}
             className="!size-10 !px-0"
           >
-            <ChevronRight className="size-5" />
+            <ChevronRight className="size-5" strokeWidth={2.25} />
           </GlassButton>
         </div>
       </div>

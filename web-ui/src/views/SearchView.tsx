@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { Check, ChevronDown, Search } from 'lucide-react';
 import { GlassButton, GlassTabs } from '@/components/liquid-glass';
+import {
+  GlassDropdownMenu,
+  GlassDropdownMenuContent,
+  GlassDropdownMenuItem,
+  GlassDropdownMenuTrigger,
+} from '@/components/liquid-glass/glass-dropdown-menu';
 import { ReleaseList } from '@/components/shared/ReleaseList';
+import { ZhHeading } from '@/components/shared/ZhHeading';
 import { apiJson } from '@/lib/api';
 import { releaseHasMagnet, sortReleasesPlan2, summarizeEmbeddedProbes } from '@/lib/releases';
 import type {
@@ -125,7 +132,7 @@ export function SearchView({
   return (
     <section className="mx-auto max-w-[1240px] space-y-5 px-5 pt-22 pb-20 sm:px-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <h1 className="text-3xl font-semibold tracking-tight text-balance">片源搜索</h1>
+        <ZhHeading as="h1" text="片源搜索" className="text-3xl font-semibold tracking-tight" />
 
         {/* Category GlassTabs — overflow-visible + opaque dark highlight */}
         <div className="overflow-visible">
@@ -194,21 +201,46 @@ export function SearchView({
               </button>
             ))}
 
-            <select
-              aria-label="按索引站筛选"
-              value={indexer}
-              onChange={(e) => setIndexer(e.target.value)}
-              className="lg-pill-btn h-8 cursor-pointer px-3.5 !text-xs outline-none dark:bg-[#1a1c24]"
-            >
-              <option value="">
-                全部索引站{results.length ? ` (${results.length})` : ''}
-              </option>
-              {indexers.map(([name, cnt]) => (
-                <option key={name} value={name}>
-                  {name} ({cnt})
-                </option>
-              ))}
-            </select>
+            <GlassDropdownMenu>
+              <GlassDropdownMenuTrigger
+                asChild
+                aria-label="按索引站筛选"
+              >
+                <button
+                  type="button"
+                  data-active={indexer ? 'true' : 'false'}
+                  className="lg-pill-btn h-8 px-3.5 !text-xs tabular-nums"
+                >
+                  <span>
+                    {indexer
+                      ? `${indexer} (${indexers.find(([n]) => n === indexer)?.[1] ?? 0})`
+                      : `全部索引站${results.length ? ` (${results.length})` : ''}`}
+                  </span>
+                  <ChevronDown className="size-3.5 opacity-65" strokeWidth={2.25} />
+                </button>
+              </GlassDropdownMenuTrigger>
+              <GlassDropdownMenuContent align="start" className="min-w-44 text-xs">
+                <GlassDropdownMenuItem
+                  onSelect={() => setIndexer('')}
+                  className="!h-8.5 !text-xs"
+                >
+                  <Check className={`size-3.5 ${indexer === '' ? 'opacity-100' : 'opacity-0'}`} />
+                  <span>全部索引站{results.length ? ` (${results.length})` : ''}</span>
+                </GlassDropdownMenuItem>
+                {indexers.map(([name, cnt]) => (
+                  <GlassDropdownMenuItem
+                    key={name}
+                    onSelect={() => setIndexer(name)}
+                    className="!h-8.5 !text-xs"
+                  >
+                    <Check className={`size-3.5 ${indexer === name ? 'opacity-100' : 'opacity-0'}`} />
+                    <span>
+                      {name} ({cnt})
+                    </span>
+                  </GlassDropdownMenuItem>
+                ))}
+              </GlassDropdownMenuContent>
+            </GlassDropdownMenu>
           </div>
 
           <span className="opacity-55 tabular-nums">{metaText}</span>

@@ -8,6 +8,8 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      'budoux-parser': path.resolve(__dirname, './node_modules/budoux/module/parser.js'),
+      'budoux-zh-hans': path.resolve(__dirname, './node_modules/budoux/module/data/models/zh-hans.js'),
     },
   },
   build: {

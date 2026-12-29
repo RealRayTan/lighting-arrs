@@ -56,26 +56,30 @@ export function ReleaseList({
           <Loader2 className="size-3.5 animate-spin" />
           <span>{statusMsg}</span>
         </div>
-        {widths.map((w, i) => (
-          <div
-            key={i}
-            className="grid grid-cols-1 items-center gap-3 rounded-2xl border border-black/6 bg-black/[0.03] px-5 py-4 sm:grid-cols-[1fr_140px_118px] dark:border-white/8 dark:bg-white/[0.03]"
-          >
-            <div className="space-y-2.5">
-              <div className={`h-3.5 ${w} animate-pulse rounded bg-black/10 dark:bg-white/10`} />
-              <div className="flex gap-2">
-                <div className="h-5 w-24 animate-pulse rounded-full bg-black/8 dark:bg-white/8" />
-                <div className="h-5 w-14 animate-pulse rounded-full bg-black/8 dark:bg-white/8" />
-                <div className="h-5 w-16 animate-pulse rounded-full bg-black/8 dark:bg-white/8" />
+        <div className="overflow-hidden rounded-2xl border border-black/10 bg-white dark:border-white/10 dark:bg-[#14151a]">
+          {widths.map((w, i) => (
+            <div
+              key={i}
+              className={`grid grid-cols-1 items-center gap-3 px-5 py-4 sm:grid-cols-[minmax(0,1fr)_148px_108px] ${
+                i > 0 ? 'border-t border-black/[0.05] dark:border-white/[0.06]' : ''
+              }`}
+            >
+              <div className="min-w-0 space-y-2">
+                <div className={`h-4 ${w} animate-pulse rounded bg-black/10 dark:bg-white/10`} />
+                <div className="flex gap-2">
+                  <div className="h-5 w-16 animate-pulse rounded-md bg-black/8 dark:bg-white/8" />
+                  <div className="h-5 w-24 animate-pulse rounded-md bg-black/8 dark:bg-white/8" />
+                  <div className="h-5 w-14 animate-pulse rounded-md bg-black/8 dark:bg-white/8" />
+                </div>
               </div>
+              <div className="hidden flex-col items-end gap-1.5 sm:flex">
+                <div className="h-3.5 w-16 animate-pulse rounded bg-black/10 dark:bg-white/10" />
+                <div className="h-3.5 w-20 animate-pulse rounded bg-black/8 dark:bg-white/8" />
+              </div>
+              <div className="h-8 w-24 animate-pulse rounded-full bg-black/10 sm:ml-auto dark:bg-white/10" />
             </div>
-            <div className="hidden flex-col items-end gap-2 sm:flex">
-              <div className="h-3.5 w-16 animate-pulse rounded bg-black/10 dark:bg-white/10" />
-              <div className="h-3.5 w-20 animate-pulse rounded bg-black/8 dark:bg-white/8" />
-            </div>
-            <div className="h-8 w-24 animate-pulse rounded-full bg-black/10 sm:ml-auto dark:bg-white/10" />
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
     );
   }
@@ -202,7 +206,7 @@ export function ReleaseList({
             }`}
           >
             <div className="min-w-0 space-y-2">
-              <div className="break-words text-[13.5px] font-medium leading-snug text-pretty text-neutral-900 dark:text-white/95">
+              <div className="[overflow-wrap:anywhere] text-[13.5px] font-medium leading-snug text-pretty text-neutral-900 dark:text-white/95">
                 {r.title}
               </div>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs">
@@ -268,11 +272,19 @@ export function ReleaseList({
                   <button
                     type="button"
                     disabled={isProbing}
+                    aria-busy={isProbing}
+                    aria-label={isProbing ? '正在探测节点' : '探测实时节点'}
                     onClick={() => runProbe(probeHash)}
-                    className="inline-flex h-5.5 items-center gap-1 rounded-md border border-black/12 bg-black/[0.04] px-2 text-[11px] font-medium text-neutral-600 transition-colors hover:bg-black/10 disabled:opacity-50 dark:border-white/15 dark:bg-white/6 dark:text-white/70 dark:hover:bg-white/15 dark:hover:text-white"
+                    className="inline-flex h-5.5 min-w-[3.75rem] items-center justify-center gap-1 rounded-md border border-black/12 bg-black/[0.04] px-2 text-[11px] font-medium whitespace-nowrap text-neutral-600 transition-colors hover:bg-black/10 disabled:opacity-65 dark:border-white/15 dark:bg-white/6 dark:text-white/70 dark:hover:bg-white/15 dark:hover:text-white"
                   >
-                    <Radar className="size-3" />
-                    {isProbing ? '探测中...' : '探针'}
+                    {isProbing ? (
+                      <Loader2 className="size-3 animate-spin" />
+                    ) : (
+                      <>
+                        <Radar className="size-3" />
+                        <span>探针</span>
+                      </>
+                    )}
                   </button>
                 )}
               </div>

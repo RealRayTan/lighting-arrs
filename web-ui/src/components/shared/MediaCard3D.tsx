@@ -226,9 +226,11 @@ export function MediaCard3D({
             <img
               src={artUrl}
               alt={card.title}
+              width={isPortrait ? 342 : 780}
+              height={isPortrait ? 513 : 439}
               loading="lazy"
               decoding="async"
-              className="size-full object-cover object-[center_18%] transition-transform duration-500 ease-out motion-reduce:transition-none group-hover:scale-105 motion-reduce:group-hover:scale-100"
+              className="block size-full object-cover object-[center_18%] transition-transform duration-500 ease-out motion-reduce:transition-none group-hover:scale-105 motion-reduce:group-hover:scale-100"
             />
           ) : (
             <div className="grid size-full place-items-center p-4 text-center text-sm font-semibold text-white/65">
@@ -256,7 +258,7 @@ export function MediaCard3D({
 
           {/* Floating Liquid Glass Rating Pill on Hover */}
           {card.rating > 0 && (
-            <div className="pointer-events-none absolute top-2.5 right-2.5 rounded-full border border-white/30 bg-black/35 px-2 py-0.5 text-[11px] font-semibold text-white opacity-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.4)] backdrop-blur-md transition-opacity duration-200 group-hover:opacity-100">
+            <div className="pointer-events-none absolute top-2.5 right-2.5 rounded-full border border-white/30 bg-black/35 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-white opacity-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.4)] backdrop-blur-md transition-opacity duration-200 group-hover:opacity-100">
               ★ {card.rating.toFixed(1)}
             </div>
           )}
@@ -286,11 +288,17 @@ export function MediaCard3D({
         </div>
       </div>
 
-      <div className="flex flex-col gap-0.5 px-1">
-        <div className="truncate text-[13.5px] font-semibold leading-snug text-neutral-900 dark:text-white/92">
+      <div className="flex w-full min-w-0 flex-col gap-0.5 px-1">
+        <div
+          title={card.title}
+          className="truncate text-[13.5px] font-semibold leading-snug text-neutral-900 dark:text-white/92"
+        >
           {card.title}
         </div>
-        <div className="truncate text-xs leading-snug text-neutral-500 dark:text-white/55">
+        <div
+          title={subParts.join(' · ')}
+          className="truncate text-xs leading-snug tabular-nums text-neutral-500 dark:text-white/55"
+        >
           {subParts.join(' · ')}
         </div>
       </div>

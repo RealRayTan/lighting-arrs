@@ -240,6 +240,7 @@ export default function App() {
         sidebarOpen={sidebarOpen}
         status={status}
         themeMode={themeMode}
+        isDark={isDark}
         onToggleSidebar={() => {
           setSidebarPinned(true);
           setSidebarOpen(true);
@@ -355,6 +356,7 @@ export default function App() {
       <SpotlightModal
         open={spotlightOpen}
         status={status}
+        isDark={isDark}
         commands={spotlightCommands}
         onClose={() => setSpotlightOpen(false)}
         onSelectBrand={handleSelectBrand}

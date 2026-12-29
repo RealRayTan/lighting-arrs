@@ -11,6 +11,7 @@ import type { MediaCard, StackSnapshot } from '@/lib/types';
 export interface SpotlightModalProps {
   open: boolean;
   status: StackSnapshot | null;
+  isDark: boolean;
   commands: SpotlightCommand[];
   onClose: () => void;
   onSelectBrand: (brand: string) => void;
@@ -26,6 +27,7 @@ type FlatRow =
 export function SpotlightModal({
   open,
   status,
+  isDark,
   commands,
   onClose,
   onSelectBrand,
@@ -123,10 +125,17 @@ export function SpotlightModal({
   return (
     <GlassDialog open={open} onOpenChange={(v) => !v && onClose()}>
       <GlassDialogContent
-        dim={0.55}
+        dim={0.5}
+        tint={isDark ? 0.66 : 0.80}
+        blur={16}
+        optics={{
+          borderAlpha: isDark ? 0.22 : 0.12,
+          borderWidth: 0.75,
+          dark: { tintColor: '#12141b', borderColor: '#ffffff', borderAlpha: 0.22 },
+        }}
         className="!w-[min(680px,calc(100vw-24px))] !rounded-[28px] !p-0"
       >
-        <div className="overflow-hidden rounded-[28px] bg-white/95 text-neutral-900 dark:bg-[#121318]/95 dark:text-[#f5f5f7]">
+        <div className="relative z-10 overflow-hidden rounded-[28px] text-neutral-900 dark:text-[#f5f5f7]">
           {/* 48px Command & Search Bar */}
           <form
             onSubmit={(ev) => {
@@ -141,9 +150,9 @@ export function SpotlightModal({
                 onDirectSearch(trimmed);
               }
             }}
-            className="flex h-14 items-center gap-3 border-b border-black/8 px-4 dark:border-white/10"
+            className="flex h-14 items-center gap-3 border-b border-black/10 px-4 dark:border-white/12"
           >
-            <Search className="size-4.5 shrink-0 opacity-60" />
+            <Search className="size-4.5 shrink-0 opacity-70" strokeWidth={2.25} />
             <input
               ref={inputRef}
               type="search"
@@ -156,7 +165,8 @@ export function SpotlightModal({
             />
             <GlassButton
               size="sm"
-              material="clear"
+              material="tinted"
+              className="bg-black/[0.07] text-neutral-900 dark:bg-white/14 dark:text-white"
               onClick={() => {
                 onClose();
                 onDirectSearch(trimmed);
@@ -182,7 +192,7 @@ export function SpotlightModal({
                           onClose();
                           onSelectBrand(k);
                         }}
-                        className="h-7.5 rounded-full border border-black/10 bg-black/[0.04] px-3 font-medium transition-colors hover:bg-black/10 dark:border-white/12 dark:bg-white/[0.06] dark:hover:bg-white/14"
+                        className="h-7.5 rounded-full border border-black/10 bg-black/[0.04] px-3 font-medium whitespace-nowrap transition-colors hover:bg-black/10 dark:border-white/12 dark:bg-white/[0.06] dark:hover:bg-white/14"
                       >
                         {l.split(' ')[0]}
                       </button>
@@ -195,7 +205,7 @@ export function SpotlightModal({
                       key={c.id}
                       type="button"
                       onClick={() => runRow({ kind: 'cmd', cmd: c })}
-                      className="h-7.5 rounded-full border border-black/10 bg-black/[0.04] px-3 font-medium transition-colors hover:bg-black/10 dark:border-white/12 dark:bg-white/[0.06] dark:hover:bg-white/14"
+                      className="h-7.5 rounded-full border border-black/10 bg-black/[0.04] px-3 font-medium whitespace-nowrap transition-colors hover:bg-black/10 dark:border-white/12 dark:bg-white/[0.06] dark:hover:bg-white/14"
                     >
                       {c.title.split('（')[0]}
                     </button>
@@ -223,9 +233,9 @@ export function SpotlightModal({
                     <span className="grid size-8.5 shrink-0 place-items-center rounded-lg border border-black/10 bg-black/[0.05] text-sm font-bold dark:border-white/12 dark:bg-white/[0.08]">
                       {cmd.icon}
                     </span>
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-semibold">{cmd.title}</div>
-                      <div className="truncate text-xs opacity-60">{cmd.meta}</div>
+                    <div className="min-w-0 flex-1">
+                      <div title={cmd.title} className="truncate text-sm font-semibold">{cmd.title}</div>
+                      <div title={cmd.meta} className="truncate text-xs opacity-60">{cmd.meta}</div>
                     </div>
                   </button>
                 ))}
@@ -288,9 +298,12 @@ export function SpotlightModal({
                       ) : (
                         <div className="h-14 w-10 shrink-0 rounded-md bg-black/10 dark:bg-white/10" />
                       )}
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-semibold">{c.title}</div>
-                        <div className="truncate text-xs opacity-60">
+                      <div className="min-w-0 flex-1">
+                        <div title={c.title} className="truncate text-sm font-semibold">{c.title}</div>
+                        <div
+                          title={[kLabel, c.year, c.rating > 0 ? `★ ${c.rating.toFixed(1)}` : '', c.originalTitle && c.originalTitle !== c.title ? c.originalTitle : ''].filter(Boolean).join(' · ')}
+                          className="truncate text-xs tabular-nums opacity-60"
+                        >
                           {kLabel}
                           {c.year ? ` · ${c.year}` : ''}
                           {c.rating > 0 ? ` · ★ ${c.rating.toFixed(1)}` : ''}

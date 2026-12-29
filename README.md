@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/RealRayTan/lighting-arrs/releases"><img src="https://img.shields.io/badge/Release-v2.0.1-ffffff?style=flat-square" alt="Release" /></a>
+  <a href="https://github.com/RealRayTan/lighting-arrs/releases"><img src="https://img.shields.io/badge/Release-v2.0.2-ffffff?style=flat-square" alt="Release" /></a>
   <img src="https://img.shields.io/badge/Engine-librqbit%20%2B%20MSE%2FPE-30d158?style=flat-square" alt="Embedded BT Engine" />
   <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6?style=flat-square" alt="Windows" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License" /></a>

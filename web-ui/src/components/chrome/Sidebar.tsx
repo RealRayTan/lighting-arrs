@@ -216,13 +216,13 @@ export function Sidebar({
                       onSelectBrand(key);
                       onClose();
                     }}
-                    className={`relative z-10 flex h-8.5 items-center rounded-xl px-3 text-left text-[13px] font-medium transition-colors ${
+                    className={`relative z-10 flex h-8.5 w-full min-w-0 items-center rounded-xl px-3 text-left text-[13px] font-medium transition-colors ${
                       isActive
-                        ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-950 font-semibold'
+                        ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-950'
                         : 'text-neutral-700 hover:text-neutral-900 dark:text-white/75 dark:hover:text-white'
                     }`}
                   >
-                    {label}
+                    <span className="truncate" title={label}>{label}</span>
                   </button>
                 );
               })}

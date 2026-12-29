@@ -29,13 +29,54 @@
 }
 
 @layer base {
+  html {
+    scrollbar-gutter: stable;
+  }
+
   html, body {
     margin: 0;
     min-height: 100dvh;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
-    font-variant-numeric: tabular-nums;
     overflow-x: clip;
   }
+
+  html:lang(zh) {
+    text-autospace: normal;
+    text-spacing-trim: trim-start;
+  }
+
+  code, pre, kbd, input, textarea, .font-mono {
+    text-autospace: no-autospace;
+  }
+
+  h1, h2, h3, th {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+}
+
+.zh-heading {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.zh-prose-justify {
+  text-align: justify;
+  text-wrap: pretty;
+  max-width: 36em;
 }
 
 /* Unified Pill Design System (Option 1):
@@ -65,7 +106,8 @@
   gap: 8px;
   border-radius: 9999px;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
+  white-space: nowrap;
   color: #17181c;
   background: rgba(255, 255, 255, 0.78);
   border: 1px solid rgba(0, 0, 0, 0.10);
@@ -95,7 +137,8 @@
   }
 
   .lg-pill-btn:active {
-    scale: 0.965;
+    scale: 0.99;
+    filter: brightness(1.06);
     transition-duration: 110ms, 110ms, 180ms, 180ms, 180ms, 180ms;
     transition-timing-function: ease-out, ease-out, ease, ease, ease, ease;
   }
@@ -123,7 +166,6 @@
 
 .lg-pill-btn[data-active="true"] {
   color: #ffffff;
-  font-weight: 600;
   background: #17181c;
   border-color: #17181c;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 16px -6px rgba(0, 0, 0, 0.35);

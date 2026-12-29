@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { GlassButton, GlassSlideToConfirm } from '@/components/liquid-glass';
 import {
@@ -17,6 +18,13 @@ export interface DeleteTaskModalProps {
 }
 
 export function DeleteTaskModal({ task, onClose, onDelete }: DeleteTaskModalProps) {
+  // Keep last non-null task rendered during 150ms dialog exit animation so height stays stable.
+  const [lastTask, setLastTask] = useState<TorrentTask | null>(task);
+  if (task !== null && task !== lastTask) {
+    setLastTask(task);
+  }
+  const activeTask = task ?? lastTask;
+
   return (
     <GlassDialog open={task !== null} onOpenChange={(open) => !open && onClose()}>
       <GlassDialogContent
@@ -30,8 +38,8 @@ export function DeleteTaskModal({ task, onClose, onDelete }: DeleteTaskModalProp
             </GlassDialogIcon>
             <div className="min-w-0 space-y-1">
               <GlassDialogTitle>移除下载任务</GlassDialogTitle>
-              <GlassDialogDescription className="break-all">
-                {task ? `${task.name}（${fmtBytes(task.sizeBytes)}）` : ''}
+              <GlassDialogDescription className="[overflow-wrap:anywhere] tabular-nums">
+                {activeTask ? `${activeTask.name}（${fmtBytes(activeTask.sizeBytes)}）` : ''}
               </GlassDialogDescription>
             </div>
           </div>
@@ -70,7 +78,7 @@ export function DeleteTaskModal({ task, onClose, onDelete }: DeleteTaskModalProp
             <button
               type="button"
               onClick={onClose}
-              className="h-9 w-full rounded-full text-xs font-medium opacity-65 transition-opacity hover:opacity-100"
+              className="h-9 w-full rounded-full text-xs font-medium whitespace-nowrap opacity-65 transition-opacity hover:opacity-100"
             >
               取消
             </button>

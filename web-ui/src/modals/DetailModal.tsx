@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Dialog, DialogBackdrop, DialogContent } from '@ui-sdk/react/dialog';
 import { Loader2, Play, Search, User, X } from 'lucide-react';
 import { GlassButton, GlassTabs } from '@/components/liquid-glass';
-import { GlassDialog, GlassDialogContent } from '@/components/liquid-glass/glass-dialog';
 import { MediaCard3D } from '@/components/shared/MediaCard3D';
 import { ReleaseList } from '@/components/shared/ReleaseList';
+import { ZhHeading } from '@/components/shared/ZhHeading';
 import { apiJson, tmdbProxyImg } from '@/lib/api';
 import { releaseHasMagnet, sortReleasesPlan2, summarizeEmbeddedProbes } from '@/lib/releases';
 import type {
@@ -47,6 +48,13 @@ export function DetailModal({
   onGoDownloads,
   onRefreshStatus,
 }: DetailModalProps) {
+  // Keep last non-null target mounted while the dialog plays its 150ms exit fade so content never collapses mid-close (zero CLS).
+  const [lastTarget, setLastTarget] = useState<DetailTarget | null>(target);
+  if (target !== null && target !== lastTarget) {
+    setLastTarget(target);
+  }
+  const activeTarget = target ?? lastTarget;
+
   const [titleDetail, setTitleDetail] = useState<TitleDetail | null>(null);
   const [personDetail, setPersonDetail] = useState<PersonDetail | null>(null);
   const [loading, setLoading] = useState(false);
@@ -161,7 +169,7 @@ export function DetailModal({
 
   const isTv = titleDetail?.kind === 'tv';
   const activeBgPath =
-    (target?.type === 'title' ? target.lockedBackdropPath : '') || titleDetail?.backdropPath || '';
+    (activeTarget?.type === 'title' ? activeTarget.lockedBackdropPath : '') || titleDetail?.backdropPath || '';
   const heroBgUrl = tmdbProxyImg(activeBgPath, 'w1280');
   const logoUrl = tmdbProxyImg(titleDetail?.logoPath, 'w500');
 
@@ -186,22 +194,34 @@ export function DetailModal({
   }, [titleDetail, isTv]);
 
   return (
-    <GlassDialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
-      <GlassDialogContent
-        dim={0.62}
-        className="!w-[min(980px,calc(100vw-24px))] !max-h-[calc(100dvh-32px)] !rounded-[28px] !p-0"
+    <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogBackdrop
+        data-glass-skip=""
+        className="fixed inset-0 z-50 m-0 size-auto border-0 bg-black/62 p-0 overscroll-contain transition-opacity duration-200 ease-out data-[ending-style]:opacity-0 data-[ending-style]:duration-150 data-[starting-style]:opacity-0"
+      />
+      <DialogContent
+        data-glass-skip=""
+        data-detail-surface=""
+        onKeyDown={(event) => {
+          if (event.metaKey && event.key === '.') {
+            event.preventDefault();
+            onClose();
+          }
+        }}
+        className="fixed inset-0 z-50 m-auto h-fit max-h-[calc(100dvh-32px)] w-[min(980px,calc(100vw-24px))] overflow-hidden rounded-[28px] bg-[#f7f8fa] text-neutral-900 shadow-[0_32px_80px_rgba(0,0,0,0.42)] ring-1 ring-black/10 outline-none overscroll-contain [transition:opacity_.2s_ease-out,scale_.36s_var(--spring-drawer-in)] data-[starting-style]:scale-[0.96] data-[starting-style]:opacity-0 data-[ending-style]:scale-[0.98] data-[ending-style]:opacity-0 data-[ending-style]:duration-150 motion-reduce:scale-100! dark:bg-[#0e0f13] dark:text-[#f5f5f7] dark:shadow-[0_32px_90px_rgba(0,0,0,0.85)] dark:ring-white/12"
       >
-        <div className="relative max-h-[calc(100dvh-32px)] overflow-y-auto rounded-[28px] bg-[#f7f8fa] text-neutral-900 dark:bg-[#0e0f13] dark:text-[#f5f5f7] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {/* Absolute top-right Clear Glass Close Button — never floats/shrinks Hero width! */}
-          <div className="absolute top-4 right-4 z-30">
+        <div className="relative max-h-[calc(100dvh-32px)] overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {/* Concentric top-right Clear Glass Close Button: r=18 + inset=10 == modal radius 28px */}
+          <div className="absolute top-2.5 right-2.5 z-30">
             <GlassButton
               size="sm"
               material="clear"
+              tint={0.58}
               aria-label="关闭详情"
               onClick={onClose}
               className="!size-9 !px-0"
             >
-              <X className="size-4" />
+              <X className="size-4" strokeWidth={2.25} />
             </GlassButton>
           </div>
 
@@ -217,7 +237,7 @@ export function DetailModal({
           )}
 
           {/* PERSON DETAIL */}
-          {target?.type === 'person' && personDetail && (
+          {activeTarget?.type === 'person' && personDetail && (
             <div className="w-full">
               <div className="dark relative flex min-h-[260px] w-full items-end overflow-hidden bg-neutral-900 p-6 sm:p-8">
                 {personDetail.knownFor?.[0]?.backdropPath && (
@@ -246,8 +266,8 @@ export function DetailModal({
                     <div className="text-[11px] font-semibold tracking-widest uppercase opacity-65">
                       {personDetail.department || 'FILMOGRAPHY'}
                     </div>
-                    <h2 className="text-2xl font-bold text-balance sm:text-3xl">{personDetail.name}</h2>
-                    <div className="text-xs opacity-75">
+                    <ZhHeading as="h2" text={personDetail.name} className="text-2xl font-bold sm:text-3xl" />
+                    <div className="text-xs tabular-nums opacity-75">
                       {[personDetail.birthday ? `生于 ${personDetail.birthday}` : '', personDetail.placeOfBirth || '']
                         .filter(Boolean)
                         .join(' · ')}
@@ -258,13 +278,13 @@ export function DetailModal({
 
               <div className="space-y-6 p-6 sm:p-8">
                 {personDetail.biography && (
-                  <p className="max-w-2xl text-sm leading-relaxed text-pretty opacity-80">
+                  <p className="zh-prose-justify text-sm leading-relaxed opacity-80">
                     {personDetail.biography.slice(0, 420)}
                     {personDetail.biography.length > 420 ? '…' : ''}
                   </p>
                 )}
                 <div className="space-y-3">
-                  <h3 className="text-base font-semibold text-balance">代表作品</h3>
+                  <ZhHeading as="h3" text="代表作品" className="text-base font-semibold" />
                   <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
                     {(personDetail.knownFor || []).map((c) => (
                       <MediaCard3D
@@ -290,7 +310,7 @@ export function DetailModal({
           )}
 
           {/* TITLE DETAIL */}
-          {target?.type === 'title' && titleDetail && (
+          {activeTarget?.type === 'title' && titleDetail && (
             <div className="w-full">
               <div className="dark relative flex min-h-[320px] w-full items-end overflow-hidden bg-neutral-950 p-6 pr-16 sm:p-8 sm:pr-20">
                 {heroBgUrl && (
@@ -316,20 +336,22 @@ export function DetailModal({
                 />
                 <div className="relative z-10 w-full space-y-2.5 text-white">
                   {logoUrl ? (
-                    <img
-                      src={logoUrl}
-                      alt={titleDetail.title}
-                      className="max-h-20 max-w-[340px] object-contain object-left-bottom drop-shadow-[0_8px_22px_rgba(0,0,0,0.8)]"
-                    />
+                    <div data-logo-slot="" className="flex h-20 items-end">
+                      <img
+                        src={logoUrl}
+                        alt={titleDetail.title}
+                        className="max-h-full max-w-[340px] object-contain object-left-bottom drop-shadow-[0_8px_22px_rgba(0,0,0,0.8)]"
+                      />
+                    </div>
                   ) : (
-                    <h2 className="text-3xl font-bold leading-tight text-balance">{titleDetail.title}</h2>
+                    <ZhHeading as="h2" text={titleDetail.title} className="text-3xl font-bold leading-tight" />
                   )}
                   {titleDetail.originalTitle && titleDetail.originalTitle !== titleDetail.title && (
                     <div className="text-xs opacity-75">
                       {titleDetail.title} · {titleDetail.originalTitle}
                     </div>
                   )}
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-white/80">
+                  <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums text-white/80">
                     <span className="rounded border border-white/30 px-1.5 py-0.5 text-[11px] font-bold">
                       4K UHD
                     </span>
@@ -348,7 +370,7 @@ export function DetailModal({
                           target="_blank"
                           rel="noreferrer"
                         >
-                          <Play className="size-3.5" />
+                          <Play className="size-3.5 translate-x-[0.5px]" />
                           预告片
                         </a>
                       </GlassButton>
@@ -359,7 +381,7 @@ export function DetailModal({
 
               <div className="space-y-6 p-6 sm:p-8">
                 {titleDetail.overview && (
-                  <p className="max-w-2xl text-sm leading-relaxed text-pretty opacity-85">
+                  <p className="zh-prose-justify text-sm leading-relaxed opacity-85">
                     {titleDetail.overview}
                   </p>
                 )}
@@ -367,7 +389,7 @@ export function DetailModal({
                 {/* Cast horizontal pills — unified .lg-pill-btn */}
                 {castList.length > 0 && (
                   <div className="space-y-2.5">
-                    <h3 className="text-sm font-semibold">主创与演职员</h3>
+                    <ZhHeading as="h3" text="主创与演职员" className="text-sm font-semibold" />
                     <div className="-mx-2 flex gap-2.5 overflow-x-auto px-2 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                       {castList.map((p) => (
                         <button
@@ -380,10 +402,12 @@ export function DetailModal({
                             <img
                               src={tmdbProxyImg(p.profilePath, 'w185') || ''}
                               alt={p.name}
-                              className="size-8 rounded-full object-cover"
+                              width={32}
+                              height={32}
+                              className="size-8 shrink-0 rounded-full object-cover"
                             />
                           ) : (
-                            <span className="grid size-8 place-items-center rounded-full bg-black/8 dark:bg-white/10">
+                            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-black/8 dark:bg-white/10">
                               <User className="size-4 opacity-65" />
                             </span>
                           )}
@@ -497,7 +521,7 @@ export function DetailModal({
             </div>
           )}
         </div>
-      </GlassDialogContent>
-    </GlassDialog>
+      </DialogContent>
+    </Dialog>
   );
 }

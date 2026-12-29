@@ -1,8 +1,9 @@
 # LightingArrs UI 架构与 Liquid Glass v2.0 实现规范
 
-> **当前版本**：LightingArrs **v2.0.0**（已全量落地交付）  
+> **当前版本**：LightingArrs **v2.0.2**（已落地 8 条设计原则、BudouX 简中标题分词与自动化视觉验收闭环）  
+> **设计宪法与指标**：见仓库根目录 [PRINCIPLES.md](./PRINCIPLES.md) 与 [GOALS.md](./GOALS.md)（单一真相源，本文档仅记录实现架构；UI 自测验收命令：`node scripts/verify-ui.mjs`）  
 > **前端源码**：`web-ui/`（Vite 6 + React 19 + TypeScript + Tailwind CSS v4 + 官方 [`bilalgursen/liquid-glass`](https://github.com/bilalgursen/liquid-glass) v3.4）  
-> **单文件嵌入**：`web-ui/scripts/pack-rust.mjs` 预压缩至 `crates/lighting-arrs/web-dist/{index.html.gz, app.css.gz, app.js.gz}`（总计 **~330 kB gzip**），由 `crates/lighting-arrs/src/server.rs` 通过 `include_bytes!` 单文件编译进 `lighting-arrs.exe`。
+> **单文件嵌入**：`web-ui/scripts/pack-rust.mjs` 预压缩至 `crates/lighting-arrs/web-dist/{index.html.gz, app.css.gz, app.js.gz}`（总计 **~374 kB gzip**，含经批准的 BudouX 简中标题分词模型），由 `crates/lighting-arrs/src/server.rs` 通过 `include_bytes!` 单文件编译进 `lighting-arrs.exe`。
 
 ---
 

@@ -7,6 +7,7 @@ import {
   GlassTabs,
 } from '@/components/liquid-glass';
 import { toast } from '@/components/liquid-glass/glass-toast';
+import { ZhHeading } from '@/components/shared/ZhHeading';
 import { useLogStream } from '@/hooks/useAppState';
 import { apiJson } from '@/lib/api';
 import type { BootstrapStatus, NetworkAudit, StackSnapshot } from '@/lib/types';
@@ -150,18 +151,19 @@ export function EnginesView({
     <section className="mx-auto max-w-[1240px] space-y-5 px-5 pt-22 pb-20 sm:px-8">
       {/* Header + Single State-Aware SlideToConfirm (Sleep when any running, Wake when all sleeping) */}
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <h1 className="text-3xl font-semibold tracking-tight text-balance">引擎</h1>
+        <ZhHeading as="h1" text="引擎" className="text-3xl font-semibold tracking-tight" />
 
         <div className="w-[260px] shrink-0 overflow-visible">
           <GlassSlideToConfirm
             key={anyRunning ? 'sleep-all' : 'wake-all'}
             mirror
+            shimmer={false}
             size="md"
             pendingLabel={anyRunning ? '正在休眠...' : '正在启动...'}
             successLabel={anyRunning ? '已休眠' : '已启动'}
             resetAfter={1800}
             fillClassName={anyRunning ? 'bg-sky-500 text-white' : 'bg-[#ff5e00] text-white'}
-            className="w-full"
+            className="w-full text-neutral-700 dark:text-neutral-200"
             onConfirm={async () => {
               if (anyRunning) {
                 await apiJson('/api/services/all/stop', { method: 'POST' });
@@ -207,12 +209,16 @@ export function EnginesView({
         <section className="space-y-4 rounded-3xl border border-black/10 bg-white p-6 dark:border-white/10 dark:bg-[#14151a]">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold text-balance">
-                {isEmbedded
-                  ? '安装便携版 Prowlarr'
-                  : '安装便携版 Prowlarr 与 qBittorrent'}
-              </h2>
-              <p className="mt-1 text-xs text-pretty opacity-65">
+              <ZhHeading
+                as="h2"
+                text={
+                  isEmbedded
+                    ? '安装便携版 Prowlarr'
+                    : '安装便携版 Prowlarr 与 qBittorrent'
+                }
+                className="text-lg font-semibold"
+              />
+              <p className="mt-1 text-xs opacity-65">
                 {isEmbedded
                   ? '内置 BT 引擎已就绪，此操作将下载 Prowlarr 并写入默认配置。'
                   : '自动下载便携包并写入默认网络与限速配置。'}
@@ -360,34 +366,40 @@ export function EnginesView({
                     {stateLabel}
                   </span>
                 </div>
-                <p className="text-xs leading-relaxed text-pretty opacity-65">{descMap[s.id] || ''}</p>
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs opacity-70">
+                <p className="text-xs leading-relaxed opacity-65">{descMap[s.id] || ''}</p>
+                <dl className="grid grid-cols-3 gap-x-3 gap-y-2 pt-1 text-xs tabular-nums">
                   {isEmbeddedCard ? (
                     <>
-                      <span className="whitespace-nowrap">
-                        模式 <strong>内置</strong>
-                      </span>
-                      <span className="whitespace-nowrap">
-                        网卡 <strong>{status?.qbBoundNic || '自动'}</strong>
-                      </span>
+                      <div className="min-w-0">
+                        <dt className="text-[11px] opacity-50">模式</dt>
+                        <dd className="truncate font-semibold">内置</dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="text-[11px] opacity-50">网卡</dt>
+                        <dd className="truncate font-semibold" title={status?.qbBoundNic || '自动'}>
+                          {status?.qbBoundNic || '自动'}
+                        </dd>
+                      </div>
                     </>
                   ) : (
                     <>
-                      <span className="whitespace-nowrap">
-                        端口 <strong className="font-mono">:{s.port}</strong>
-                      </span>
-                      <span className="whitespace-nowrap">
-                        PID <strong className="font-mono">{s.pid ?? '—'}</strong>
-                      </span>
+                      <div className="min-w-0">
+                        <dt className="text-[11px] opacity-50">端口</dt>
+                        <dd className="truncate font-mono font-semibold">:{s.port}</dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="text-[11px] opacity-50">PID</dt>
+                        <dd className="truncate font-mono font-semibold">{s.pid ?? '—'}</dd>
+                      </div>
                     </>
                   )}
-                  <span className="whitespace-nowrap">
-                    自动休眠{' '}
-                    <strong>
+                  <div className="min-w-0">
+                    <dt className="text-[11px] opacity-50">自动休眠</dt>
+                    <dd className="truncate font-semibold">
                       {status && status.idleSleepMins > 0 ? `${status.idleSleepMins} 分钟` : '已关闭'}
-                    </strong>
-                  </span>
-                </div>
+                    </dd>
+                  </div>
+                </dl>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 overflow-visible">
@@ -396,7 +408,7 @@ export function EnginesView({
                     <GlassButton
                       size="sm"
                       material="tinted"
-                      className="bg-neutral-900 text-white dark:bg-[#2a2d36] dark:text-white"
+                      className="min-w-[5.25rem] bg-neutral-900 text-white dark:bg-[#2a2d36] dark:text-white"
                       onClick={() => serviceAction(s.id, 'sleep')}
                     >
                       立即休眠
@@ -404,7 +416,7 @@ export function EnginesView({
                     <button
                       type="button"
                       onClick={() => serviceAction(s.id, 'restart')}
-                      className="h-8 rounded-full px-3 text-xs font-medium opacity-70 hover:bg-black/6 hover:opacity-100 dark:hover:bg-white/10"
+                      className="h-8 rounded-full px-3 text-xs font-medium whitespace-nowrap opacity-70 hover:bg-black/6 hover:opacity-100 dark:hover:bg-white/10"
                     >
                       重启
                     </button>
@@ -413,7 +425,7 @@ export function EnginesView({
                   <GlassButton
                     size="sm"
                     material="tinted"
-                    className="bg-[#ff5e00] text-white"
+                    className="min-w-[5.25rem] bg-[#ff5e00] text-white"
                     onClick={() => serviceAction(s.id, 'start')}
                   >
                     启动
@@ -424,7 +436,7 @@ export function EnginesView({
                   <button
                     type="button"
                     onClick={onGoDownloads}
-                    className="h-8 rounded-full px-3 text-xs font-medium opacity-70 hover:bg-black/6 hover:opacity-100 dark:hover:bg-white/10"
+                    className="h-8 rounded-full px-3 text-xs font-medium whitespace-nowrap opacity-70 hover:bg-black/6 hover:opacity-100 dark:hover:bg-white/10"
                   >
                     查看下载队列 →
                   </button>
@@ -432,7 +444,7 @@ export function EnginesView({
                   <button
                     type="button"
                     onClick={() => openWebui(s.id, s.webuiUrl, kind === 'running')}
-                    className="inline-flex h-8 items-center gap-1 rounded-full px-3 text-xs font-medium opacity-70 hover:bg-black/6 hover:opacity-100 dark:hover:bg-white/10"
+                    className="inline-flex h-8 items-center gap-1 rounded-full px-3 text-xs font-medium whitespace-nowrap opacity-70 hover:bg-black/6 hover:opacity-100 dark:hover:bg-white/10"
                   >
                     {kind === 'running' ? '打开原版 WebUI' : '唤醒并打开 WebUI'}
                     <ExternalLink className="size-3" />
@@ -460,14 +472,23 @@ export function EnginesView({
                 {status?.mediaServerOnline ? '在线' : '未检测'}
               </span>
             </div>
-            <div className="space-y-1 text-xs opacity-70">
-              <div>
-                电影：<strong>{status?.moviesDir || '未设置'}</strong>
+            <p className="text-xs leading-relaxed opacity-65">
+              下载完成后自动归档入库，支持刷新媒体库
+            </p>
+            <dl className="grid grid-cols-2 gap-x-3 gap-y-2 pt-1 text-xs">
+              <div className="min-w-0">
+                <dt className="text-[11px] opacity-50">电影目录</dt>
+                <dd className="truncate font-semibold" title={status?.moviesDir || '未设置'}>
+                  {status?.moviesDir || '未设置'}
+                </dd>
               </div>
-              <div>
-                剧集：<strong>{status?.tvDir || '未设置'}</strong>
+              <div className="min-w-0">
+                <dt className="text-[11px] opacity-50">剧集目录</dt>
+                <dd className="truncate font-semibold" title={status?.tvDir || '未设置'}>
+                  {status?.tvDir || '未设置'}
+                </dd>
               </div>
-            </div>
+            </dl>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 overflow-visible">
@@ -488,7 +509,7 @@ export function EnginesView({
             <button
               type="button"
               onClick={onOpenSettings}
-              className="h-8 rounded-full px-3 text-xs font-medium opacity-70 hover:bg-black/6 hover:opacity-100 dark:hover:bg-white/10"
+              className="h-8 rounded-full px-3 text-xs font-medium whitespace-nowrap opacity-70 hover:bg-black/6 hover:opacity-100 dark:hover:bg-white/10"
             >
               修改目录与限速
             </button>
@@ -496,18 +517,38 @@ export function EnginesView({
         </article>
       </div>
 
-      {/* Physical NIC Anti-TUN Binding Panel */}
-      <section className="space-y-3.5 rounded-3xl border border-black/10 bg-white p-6 dark:border-white/10 dark:bg-[#14151a]">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+      {/* Physical NIC Anti-TUN Binding Section (flattened plane — hairline rows, no boxed virtual sub-cards) */}
+      <section className="space-y-4 border-t border-black/8 pt-7 dark:border-white/10">
+        <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold text-balance">网卡绑定</h2>
-            <p className="mt-0.5 text-xs opacity-60">绑定物理网卡以绕过代理虚拟网卡</p>
+            <ZhHeading as="h2" text="网卡绑定" className="text-lg font-semibold" />
+            <p className="mt-0.5 text-xs opacity-65">
+              {nicError ? (
+                <span className="text-red-500">网卡探测失败：{nicError}</span>
+              ) : nicAudit ? (
+                <>
+                  当前绑定：
+                  <strong
+                    className={
+                      nicAudit.boundInterface
+                        ? 'text-emerald-600 dark:text-[#30d158]'
+                        : 'text-amber-600 dark:text-[#ff9f0a]'
+                    }
+                  >
+                    {nicAudit.boundInterface || '未限定网卡（全部接口）'}
+                  </strong>
+                  {nicAudit.proxyTunDetected ? ' · 检测到代理 TUN 虚拟网卡，已隔离物理出口' : ' · 绑定物理网卡以绕过代理虚拟网卡'}
+                </>
+              ) : (
+                '正在探测本机活动网卡...'
+              )}
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 overflow-visible">
             <button
               type="button"
               onClick={loadAdapters}
-              className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium opacity-75 hover:bg-black/6 hover:opacity-100 dark:hover:bg-white/10"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium whitespace-nowrap opacity-75 transition-opacity hover:bg-black/6 hover:opacity-100 dark:hover:bg-white/10"
             >
               <RefreshCw className="size-3.5" />
               重新扫描
@@ -528,82 +569,86 @@ export function EnginesView({
           </div>
         </div>
 
-        <div className="text-xs opacity-75">
-          {nicError ? (
-            <span className="text-red-500">网卡探测失败：{nicError}</span>
-          ) : nicAudit ? (
-            <>
-              当前绑定：
-              <strong
-                className={
-                  nicAudit.boundInterface
-                    ? 'text-emerald-600 dark:text-[#30d158]'
-                    : 'text-amber-600 dark:text-[#ff9f0a]'
-                }
-              >
-                {nicAudit.boundInterface || '未限定网卡（全部接口）'}
-              </strong>
-              {nicAudit.proxyTunDetected ? ' · 检测到代理 TUN 虚拟网卡' : ''}
-            </>
-          ) : (
-            '正在探测本机活动网卡...'
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-          {(nicAudit?.adapters || []).map((a) => {
-            const isBound =
-              !!nicAudit?.boundInterface &&
-              (nicAudit.boundInterface.toLowerCase() === a.friendlyName.toLowerCase() ||
-                nicAudit.boundInterface.toLowerCase() === a.id.toLowerCase());
-            return (
-              <div
-                key={a.id}
-                className={`flex flex-col gap-1.5 rounded-xl border p-3.5 text-xs ${
-                  isBound
-                    ? 'border-emerald-500/45 bg-emerald-500/[0.06]'
-                    : 'border-black/8 bg-black/[0.02] dark:border-white/8 dark:bg-white/[0.03]'
-                } ${a.isVirtual ? 'opacity-60' : ''}`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold">{a.friendlyName}</span>
-                  <span
-                    className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
-                      isBound
-                        ? 'bg-emerald-500/18 text-emerald-600 dark:text-[#30d158]'
-                        : a.recommended
-                          ? 'bg-sky-500/15 text-sky-600 dark:text-sky-300'
-                          : a.isVirtual
-                            ? 'bg-red-500/15 text-red-600 dark:text-[#ff453a]'
-                            : 'bg-black/8 dark:bg-white/10'
-                    }`}
-                  >
-                    {isBound ? '已绑定' : a.recommended ? '推荐物理网卡' : a.isVirtual ? '虚拟 / TUN' : '物理网卡'}
-                  </span>
+        <div className="min-h-[144px] divide-y divide-black/7 border-t border-black/7 dark:divide-white/8 dark:border-white/8">
+          {!nicAudit && !nicError ? (
+            [0, 1, 2].map((i) => (
+              <div key={i} className="flex items-center justify-between gap-3 py-3 text-xs">
+                <div className="flex items-center gap-3">
+                  <span className="size-2 rounded-full bg-black/10 dark:bg-white/12" />
+                  <span className="h-3.5 w-44 animate-pulse rounded bg-black/8 dark:bg-white/10" />
                 </div>
-                <div className="truncate opacity-65" title={a.description}>
-                  {a.description || a.id}
-                </div>
-                <div className="flex items-center justify-between pt-1 opacity-70">
-                  <span>{a.linkSpeedMbps > 0 ? `${a.linkSpeedMbps} Mbps` : '速率未知'}</span>
-                  {!isBound && !a.isVirtual && (
-                    <button
-                      type="button"
-                      onClick={() => bindNic(a.friendlyName)}
-                      className="font-semibold text-sky-600 hover:underline dark:text-sky-400"
-                    >
-                      绑定此网卡
-                    </button>
-                  )}
-                </div>
+                <span className="h-5 w-20 animate-pulse rounded-md bg-black/8 dark:bg-white/10" />
               </div>
-            );
-          })}
+            ))
+          ) : (
+            (nicAudit?.adapters || []).map((a) => {
+              const isBound =
+                !!nicAudit?.boundInterface &&
+                (nicAudit.boundInterface.toLowerCase() === a.friendlyName.toLowerCase() ||
+                  nicAudit.boundInterface.toLowerCase() === a.id.toLowerCase());
+              return (
+                <div
+                  key={a.id}
+                  className={`flex flex-wrap items-center justify-between gap-3 py-3 text-xs ${
+                    a.isVirtual ? 'opacity-60' : ''
+                  }`}
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <span
+                      className={`size-2 shrink-0 rounded-full ${
+                        isBound
+                          ? 'bg-[#30d158]'
+                          : a.isVirtual
+                            ? 'bg-neutral-400/60'
+                            : 'bg-sky-400'
+                      }`}
+                    />
+                    <div className="flex min-w-0 flex-1 items-baseline gap-x-2.5">
+                      <span className="shrink-0 font-semibold text-neutral-900 dark:text-white">
+                        {a.friendlyName}
+                      </span>
+                      <span className="min-w-0 truncate opacity-65" title={a.description || a.id}>
+                        {a.description || a.id}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-4 tabular-nums">
+                    <span className="min-w-[8ch] text-right whitespace-nowrap opacity-65">
+                      {a.linkSpeedMbps > 0 ? `${a.linkSpeedMbps} Mbps` : '速率未知'}
+                    </span>
+                    {!isBound && !a.isVirtual && (
+                      <button
+                        type="button"
+                        onClick={() => bindNic(a.friendlyName)}
+                        className="font-semibold whitespace-nowrap text-sky-600 hover:underline dark:text-sky-400"
+                      >
+                        绑定此网卡
+                      </button>
+                    )}
+                    <span
+                      className={`inline-flex min-w-[4.75rem] justify-center rounded-md px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${
+                        isBound
+                          ? 'bg-emerald-500/16 text-emerald-700 dark:text-[#30d158]'
+                          : a.recommended
+                            ? 'bg-sky-500/14 text-sky-700 dark:text-sky-300'
+                            : a.isVirtual
+                              ? 'bg-red-500/12 text-red-600 dark:text-[#ff453a]'
+                              : 'bg-black/6 dark:bg-white/10'
+                      }`}
+                    >
+                      {isBound ? '已绑定' : a.recommended ? '推荐物理网卡' : a.isVirtual ? '虚拟 / TUN' : '物理网卡'}
+                    </span>
+                  </div>
+                </div>
+              );
+            })
+          )}
         </div>
       </section>
 
-      {/* SSE Live Log Panel */}
-      <section className="space-y-3 rounded-3xl border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-[#14151a]">
+      {/* SSE Live Log Section (flattened plane — no outer card wrapping terminal box) */}
+      <section className="space-y-3 border-t border-black/8 pt-7 dark:border-white/10">
         <div className="flex flex-wrap items-center justify-between gap-3 overflow-visible">
           <GlassTabs<'prowlarr' | 'qbittorrent'>
             aria-label="选择引擎日志"
@@ -637,7 +682,7 @@ export function EnginesView({
                   toast.error((e as Error).message);
                 }
               }}
-              className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 opacity-70 hover:bg-black/6 hover:opacity-100 dark:hover:bg-white/10"
+              className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 whitespace-nowrap opacity-70 hover:bg-black/6 hover:opacity-100 dark:hover:bg-white/10"
             >
               <Trash2 className="size-3" />
               清空
@@ -645,14 +690,14 @@ export function EnginesView({
             <button
               type="button"
               onClick={refreshLogs}
-              className="h-7 rounded-full px-2.5 opacity-70 hover:bg-black/6 hover:opacity-100 dark:hover:bg-white/10"
+              className="h-7 rounded-full px-2.5 whitespace-nowrap opacity-70 hover:bg-black/6 hover:opacity-100 dark:hover:bg-white/10"
             >
               刷新
             </button>
           </div>
         </div>
 
-        <pre className="max-h-72 overflow-auto rounded-2xl border border-black/10 bg-[#050507] p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all text-neutral-300 dark:border-white/10">
+        <pre className="max-h-72 overflow-auto rounded-2xl border border-black/10 bg-[#e9ecf2]/85 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] text-neutral-800 dark:border-white/10 dark:bg-[#0b0c10] dark:text-neutral-300">
           {lines.length > 0 ? lines.join('\n') : '暂无日志'}
         </pre>
       </section>

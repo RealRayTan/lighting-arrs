@@ -12,6 +12,7 @@ export interface FloatingHeaderProps {
   sidebarOpen: boolean;
   status: StackSnapshot | null;
   themeMode: ThemeMode;
+  isDark: boolean;
   onToggleSidebar: () => void;
   onOpenSpotlight: () => void;
   onGoEngines: () => void;
@@ -23,6 +24,7 @@ export function FloatingHeader({
   sidebarOpen,
   status,
   themeMode,
+  isDark,
   onToggleSidebar,
   onOpenSpotlight,
   onGoEngines,
@@ -52,6 +54,7 @@ export function FloatingHeader({
 
   const themeReveal =
     themeMode === 'system' ? '跟随系统' : themeMode === 'dark' ? '深色' : '浅色';
+  const headerTint = isDark ? 0.56 : 0.74;
 
   return (
     <header className="pointer-events-none fixed inset-x-0 top-0 z-50 flex items-center justify-between px-4 py-4 sm:px-6">
@@ -60,27 +63,27 @@ export function FloatingHeader({
           sidebarOpen ? 'pointer-events-none -translate-x-2 scale-95 opacity-0' : 'opacity-100'
         }`}
       >
-        <GlassButtonGroup material="clear" size="md" aria-label="主导航入口">
+        <GlassButtonGroup material="clear" tint={headerTint} size="md" aria-label="主导航入口">
           <GlassButtonGroupItem
             id="nav-trigger"
             onClick={onToggleSidebar}
             aria-label="展开导航侧边栏"
             aria-expanded={sidebarOpen}
           >
-            <PanelLeft className="size-4" />
+            <PanelLeft className="size-4" strokeWidth={2.25} />
             <span className="ml-2">{VIEW_LABELS[view]}</span>
           </GlassButtonGroupItem>
         </GlassButtonGroup>
       </div>
 
       <div className="pointer-events-auto">
-        <GlassButtonGroup material="clear" size="md" aria-label="快捷工具与引擎状态">
+        <GlassButtonGroup material="clear" tint={headerTint} size="md" aria-label="快捷工具与引擎状态">
           <GlassButtonGroupItem
             id="open-spotlight-btn"
             reveal="搜索 /"
             onClick={onOpenSpotlight}
           >
-            <Search className="size-4" />
+            <Search className="size-4" strokeWidth={2.25} />
           </GlassButtonGroupItem>
           <GlassButtonGroupSeparator />
           <GlassButtonGroupItem
@@ -89,7 +92,7 @@ export function FloatingHeader({
             aria-label="查看引擎与自动休眠状态"
           >
             <span className={`mr-2 inline-block size-2 rounded-full ${dotClass}`} />
-            <span className="text-[13px] font-medium">{chipText}</span>
+            <span className="text-[13px] font-medium whitespace-nowrap tabular-nums">{chipText}</span>
           </GlassButtonGroupItem>
           <GlassButtonGroupSeparator />
           <GlassButtonGroupItem
@@ -98,11 +101,11 @@ export function FloatingHeader({
             aria-label={`切换主题，当前：${themeReveal}`}
           >
             {themeMode === 'system' ? (
-              <Monitor className="size-4" />
+              <Monitor className="size-4" strokeWidth={2.25} />
             ) : themeMode === 'dark' ? (
-              <Moon className="size-4" />
+              <Moon className="size-4" strokeWidth={2.25} />
             ) : (
-              <Sun className="size-4" />
+              <Sun className="size-4" strokeWidth={2.25} />
             )}
           </GlassButtonGroupItem>
         </GlassButtonGroup>

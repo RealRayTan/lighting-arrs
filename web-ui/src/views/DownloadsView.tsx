@@ -9,6 +9,7 @@ import {
 } from '@/components/liquid-glass';
 import { GlassCounter } from '@/components/liquid-glass/glass-counter';
 import { toast } from '@/components/liquid-glass/glass-toast';
+import { ZhHeading } from '@/components/shared/ZhHeading';
 import { apiJson } from '@/lib/api';
 import { fmtBytes, fmtEta, fmtSpeed, splitSpeed, taskCategoryLabel, taskStateLabel } from '@/lib/format';
 import type {
@@ -169,12 +170,12 @@ export function DownloadsView({
       {/* Page Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-3xl font-semibold tracking-tight text-balance">下载队列</h1>
+          <ZhHeading as="h1" text="下载队列" className="text-3xl font-semibold tracking-tight" />
           <button
             type="button"
             onClick={() => setHealthOpen((v) => !v)}
             aria-expanded={healthOpen}
-            className="inline-flex h-8 items-center gap-2 rounded-full border border-black/10 bg-white px-3 text-xs font-medium transition-colors hover:bg-black/5 dark:border-white/12 dark:bg-[#17181f] dark:hover:bg-white/10"
+            className="inline-flex h-8 items-center gap-2 rounded-full border border-black/10 bg-white px-3 text-xs font-medium whitespace-nowrap transition-colors hover:bg-black/5 dark:border-white/12 dark:bg-[#17181f] dark:hover:bg-white/10"
           >
             <span className={`size-2 rounded-full ${healthDotCls}`} />
             <span>{snapshot?.health?.headline || '正在检测状态...'}</span>
@@ -220,21 +221,21 @@ export function DownloadsView({
                 <button
                   type="button"
                   onClick={() => setHealthOpen(false)}
-                  className="text-xs opacity-60 hover:opacity-100"
+                  className="text-xs whitespace-nowrap opacity-60 hover:opacity-100"
                 >
                   收起 ✕
                 </button>
               </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {(snapshot.health.checks || []).map((c, idx) => (
                   <div
                     key={idx}
-                    className={`flex flex-col gap-1.5 rounded-xl border p-3.5 text-xs ${
+                    className={`flex flex-col gap-1.5 rounded-xl p-2.5 text-xs ${
                       c.level === 'error'
-                        ? 'border-red-500/35 bg-red-500/8'
+                        ? 'bg-red-500/10'
                         : c.level === 'warn'
-                          ? 'border-amber-500/35 bg-amber-500/8'
-                          : 'border-black/8 bg-black/[0.02] dark:border-white/8 dark:bg-white/[0.03]'
+                          ? 'bg-amber-500/10'
+                          : ''
                     }`}
                   >
                     <div className="flex items-center gap-2 font-semibold">
@@ -277,11 +278,11 @@ export function DownloadsView({
         </div>
       )}
 
-      {/* 3-Column Hero Telemetry + Tablo Sparkline */}
-      <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[1fr_1fr_1.75fr]">
-        <div className="rounded-3xl border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-[#14151a]">
-          <div className="text-xs opacity-60">实时下行</div>
-          <div className="mt-1 flex items-baseline gap-1.5 text-2xl font-semibold tracking-tight tabular-nums">
+      {/* Flattened Swiss 3-Column Telemetry Plane + Tablo Sparkline (single plane, shared top/bottom edges & identical divider heights) */}
+      <div className="grid grid-cols-1 gap-6 border-y border-black/8 py-6 md:grid-cols-[1fr_1fr_1.75fr] md:items-stretch md:gap-8 dark:border-white/10">
+        <div className="flex flex-col justify-between gap-1.5">
+          <div className="text-xs font-medium opacity-55">实时下行</div>
+          <div className="flex items-baseline gap-1.5 text-3xl font-semibold tracking-tight tabular-nums">
             <GlassCounter
               value={downSpeed.value}
               follow
@@ -290,19 +291,19 @@ export function DownloadsView({
                 maximumFractionDigits: downSpeed.digits,
               }}
             />
-            <span className="text-[15px] font-medium whitespace-nowrap opacity-60">
+            <span className="text-[15px] font-medium whitespace-nowrap opacity-55">
               {downSpeed.unit}
             </span>
           </div>
-          <div className="mt-1 text-xs opacity-60">{downSub}</div>
+          <div className="text-xs opacity-60">{downSub}</div>
         </div>
 
-        <div className="rounded-3xl border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-[#14151a]">
-          <div className="text-xs opacity-60">
+        <div className="flex flex-col justify-between gap-1.5 md:border-l md:border-black/8 md:pl-8 dark:md:border-white/10">
+          <div className="text-xs font-medium opacity-55">
             实时上行（上限{' '}
             <span className="whitespace-nowrap">{capKb > 0 ? `${capKb} KB/s` : '不限'}</span>）
           </div>
-          <div className="mt-1 flex items-baseline gap-1.5 text-2xl font-semibold tracking-tight tabular-nums">
+          <div className="flex items-baseline gap-1.5 text-3xl font-semibold tracking-tight tabular-nums">
             <GlassCounter
               value={upSpeed.value}
               follow
@@ -311,11 +312,11 @@ export function DownloadsView({
                 maximumFractionDigits: upSpeed.digits,
               }}
             />
-            <span className="text-[15px] font-medium whitespace-nowrap opacity-60">
+            <span className="text-[15px] font-medium whitespace-nowrap opacity-55">
               {upSpeed.unit}
             </span>
           </div>
-          <div className="mt-1 text-xs opacity-60">
+          <div className="text-xs opacity-60">
             {snapshot?.online ? (
               <>
                 <span className="whitespace-nowrap">{snapshot.tasks.length} 个任务</span> · 完成后自动停种
@@ -326,9 +327,9 @@ export function DownloadsView({
           </div>
         </div>
 
-        <div className="flex flex-col justify-between gap-2 rounded-3xl border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-[#14151a]">
+        <div className="flex flex-col justify-between gap-2 md:border-l md:border-black/8 md:pl-8 dark:md:border-white/10">
           <div className="flex items-center justify-between text-xs">
-            <span className="opacity-60">速率趋势</span>
+            <span className="font-medium opacity-55">速率趋势</span>
             <span className="inline-flex items-baseline gap-1 tabular-nums whitespace-nowrap opacity-65">
               <span>峰值</span>
               <GlassCounter
@@ -352,13 +353,13 @@ export function DownloadsView({
                     ? 'bg-[#ff9f0a]'
                     : s.down > 0
                       ? 'bg-neutral-800 dark:bg-white/85'
-                      : 'bg-black/10 dark:bg-white/12';
+                      : 'bg-black/12 dark:bg-white/14';
               return (
                 <div
                   key={idx}
                   style={{ height: `${pct}%` }}
                   title={`↓ ${fmtSpeed(s.down)} · ↑ ${fmtSpeed(s.up)}`}
-                  className={`flex-1 rounded-t-[2px] transition-all duration-300 ${cls}`}
+                  className={`flex-1 rounded-t-[2px] transition-[height,background-color] duration-300 ease-[var(--spring-drawer-in)] ${cls}`}
                 />
               );
             })}
@@ -445,7 +446,7 @@ export function DownloadsView({
                           isExp ? 'rotate-90 opacity-100' : ''
                         }`}
                       />
-                      <div className="break-words text-sm font-semibold">{t.name}</div>
+                      <div className="min-w-0 [overflow-wrap:anywhere] text-sm font-semibold">{t.name}</div>
                     </div>
 
                     <div
@@ -463,7 +464,7 @@ export function DownloadsView({
                       <button
                         type="button"
                         onClick={() => onRequestDeleteTask(t)}
-                        className="inline-flex h-8 items-center gap-1 rounded-full border border-red-500/30 bg-red-500/12 px-3.5 text-xs font-semibold text-red-600 transition-colors hover:bg-red-500/20 dark:text-[#ff453a]"
+                        className="inline-flex h-8 items-center gap-1 rounded-full border border-red-500/30 bg-red-500/12 px-3.5 text-xs font-semibold whitespace-nowrap text-red-600 transition-colors hover:bg-red-500/20 dark:text-[#ff453a]"
                       >
                         <Trash2 className="size-3.5" />
                         移除
@@ -480,16 +481,31 @@ export function DownloadsView({
 
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs opacity-65 tabular-nums">
                     <span className="flex flex-wrap items-center gap-1.5">
-                      <span>{pct.toFixed(1)}%</span>
+                      <span className="inline-block min-w-[5.5ch] text-right font-medium tabular-nums">
+                        {pct.toFixed(1)}%
+                      </span>
                       <span>·</span>
-                      <span>{fmtBytes(t.sizeBytes)}</span>
-                      <span className="rounded bg-black/8 px-2 py-0.5 font-medium dark:bg-white/10">
+                      <span className="whitespace-nowrap">{fmtBytes(t.sizeBytes)}</span>
+                      <span className="rounded bg-black/8 px-2 py-0.5 font-medium whitespace-nowrap dark:bg-white/10">
                         {taskCategoryLabel(status, t.category)}
                       </span>
                     </span>
-                    <span>
-                      ↓ {fmtSpeed(t.dlspeedBps)} · ↑ {fmtSpeed(t.upspeedBps)} · {t.seeds || 0} 节点 · 剩余{' '}
-                      {fmtEta(t.etaSecs)} · {taskStateLabel(t.state)}
+                    <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                      <span className="inline-block min-w-[9ch] text-right whitespace-nowrap">
+                        ↓ {fmtSpeed(t.dlspeedBps)}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-block min-w-[9ch] text-right whitespace-nowrap">
+                        ↑ {fmtSpeed(t.upspeedBps)}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-block min-w-[6ch] text-right whitespace-nowrap">
+                        {t.seeds || 0} 节点
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="whitespace-nowrap">剩余 {fmtEta(t.etaSecs)}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="whitespace-nowrap">{taskStateLabel(t.state)}</span>
                     </span>
                   </div>
                 </div>
@@ -548,8 +564,8 @@ export function DownloadsView({
                                   <th className="pb-2 pr-3 font-medium">客户端</th>
                                   <th className="pb-2 pr-3 font-medium">传输</th>
                                   <th className="pb-2 pr-3 font-medium">状态</th>
-                                  <th className="pb-2 pr-3 font-medium">已拉取</th>
-                                  <th className="pb-2 font-medium">已上传</th>
+                                  <th className="pb-2 pr-3 text-right font-medium">已拉取</th>
+                                  <th className="pb-2 text-right font-medium">已上传</th>
                                 </tr>
                               </thead>
                               <tbody>
@@ -579,10 +595,10 @@ export function DownloadsView({
                                             : p.state}
                                       </span>
                                     </td>
-                                    <td className="py-1.5 pr-3 font-mono">
+                                    <td className="py-1.5 pr-3 text-right font-mono tabular-nums">
                                       {fmtBytes(p.downloadedBytes)}
                                     </td>
-                                    <td className="py-1.5 font-mono">
+                                    <td className="py-1.5 text-right font-mono tabular-nums">
                                       {fmtBytes(p.uploadedBytes)}
                                     </td>
                                   </tr>
@@ -595,12 +611,12 @@ export function DownloadsView({
                         !detail.trackers?.length ? (
                           <div className="opacity-65">暂未加载 Tracker 列表（当前通过 DHT 网络发现节点）。</div>
                         ) : (
-                          <div className="grid max-h-52 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
+                          <div className="grid max-h-52 grid-cols-1 divide-y divide-black/6 overflow-y-auto sm:grid-cols-2 sm:gap-x-6 dark:divide-white/8">
                             {detail.trackers.map((u) => (
                               <div
                                 key={u}
                                 title={u}
-                                className="truncate rounded-lg border border-black/8 bg-black/[0.03] px-2.5 py-1.5 font-mono text-[11px] opacity-80 dark:border-white/10 dark:bg-white/[0.04]"
+                                className="truncate py-1.5 font-mono text-[11px] opacity-80"
                               >
                                 {u}
                               </div>
@@ -627,7 +643,7 @@ export function DownloadsView({
                                   size="sm"
                                   material="tinted"
                                   disabled={savingFiles}
-                                  className="bg-[#ff5e00] text-white"
+                                  className="min-w-[6.75rem] bg-[#ff5e00] text-white"
                                   onClick={async () => {
                                     const ids = Array.from(dirtySet);
                                     if (!ids.length) {
@@ -662,7 +678,7 @@ export function DownloadsView({
                               )}
                             </div>
 
-                            <div className="max-h-60 space-y-1.5 overflow-y-auto">
+                            <div className="max-h-60 divide-y divide-black/6 overflow-y-auto dark:divide-white/8">
                               {detail.files.map((f) => {
                                 const inc = dirtySet ? dirtySet.has(f.id) : f.included;
                                 const fpct =
@@ -672,7 +688,7 @@ export function DownloadsView({
                                 return (
                                   <div
                                     key={f.id}
-                                    className="flex items-center justify-between gap-3 rounded-lg border border-black/6 bg-black/[0.02] px-3 py-2 dark:border-white/8 dark:bg-white/[0.03]"
+                                    className="flex items-center justify-between gap-3 py-2"
                                   >
                                     <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
                                       <input
@@ -763,12 +779,12 @@ export function DownloadsView({
         </div>
       )}
 
-      {/* Floating Bottom Liquid Glass Status Dock + 5-Step Upload Limit Switcher (overflow-visible!) */}
+      {/* Floating Bottom Status Dock + 5-Step Upload Limit Switcher (concentric pill geometry, overflow-visible!) */}
       <footer
         aria-label="引擎状态栏"
-        className="fixed inset-x-0 bottom-4 z-30 flex justify-center px-4 pointer-events-none"
+        className="pointer-events-none fixed inset-x-0 bottom-4 z-30 flex justify-center px-4"
       >
-        <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-black/10 bg-white/92 px-4 py-2.5 text-xs shadow-2xl shadow-black/15 backdrop-blur-md overflow-visible dark:border-white/14 dark:bg-[#14161d]/92 dark:shadow-black/75">
+        <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-[26px] border border-black/10 bg-white/86 px-5 py-2 text-xs shadow-[0_14px_36px_-10px_rgba(0,0,0,0.2)] backdrop-blur-xl overflow-visible lg:rounded-full dark:border-white/14 dark:bg-[#161820]/86 dark:shadow-[0_18px_48px_-10px_rgba(0,0,0,0.85)]">
           <div className="flex flex-wrap items-center gap-3 tabular-nums opacity-80">
             <span className="inline-flex items-center gap-1.5">
               <span
@@ -794,12 +810,12 @@ export function DownloadsView({
               <span
                 key={v.root}
                 title={`${v.path} · 总计 ${fmtBytes(v.totalBytes)}`}
-                className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                className={`rounded-md px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${
                   v.criticalSpace
-                    ? 'border-red-500/40 bg-red-500/15 text-red-600 dark:text-[#ff453a]'
+                    ? 'bg-red-500/15 text-red-600 dark:text-[#ff453a]'
                     : v.lowSpace
-                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-600 dark:text-[#ff9f0a]'
-                      : 'border-black/10 bg-black/[0.04] dark:border-white/12 dark:bg-white/[0.06]'
+                      ? 'bg-amber-500/15 text-amber-600 dark:text-[#ff9f0a]'
+                      : 'bg-black/[0.05] dark:bg-white/[0.08]'
                 }`}
               >
                 {v.root} {v.label} 剩 {fmtBytes(v.freeBytes)}
